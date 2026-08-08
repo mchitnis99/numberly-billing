@@ -4,7 +4,7 @@ import { Dispatch, SetStateAction, useRef, useState } from 'react'
 import { Project, fmt, fetchProjects, insertProject, upsertProject } from '../lib/data'
 import { emptyInvoice, nextInvoiceSlot } from '../lib/importShared'
 import {
-  parseStripePaymentsCSV, buildStripePaymentReviewRows, buildShellProject,
+  parseStripePaymentsCSV, buildStripePaymentReviewRows, buildShellProject, findLikelySameInvoiceSlot,
   ReviewRow, RowStatus,
 } from '../lib/stripeImport'
 
@@ -94,7 +94,13 @@ export function ImportStripeView({ projects, setProjects }: {
         return { ...r, projectId: null, slot: null, status: r.originalStatus, groupKey: r.originalGroupKey }
       }
       const project = projects.find(p => p.id === projectId)
-      const slot = project ? nextInvoiceSlot(project.invoices, r.tx.amount) : null
+      // Prefer a slot that's very likely the same invoice under a different (or missing) Stripe
+      // ID — matching amount, not yet tagged — over creating a new one, which would duplicate an
+      // invoice that's already recorded (and possibly already paid) elsewhere on the project.
+      const slot = project ? (() => {
+        const likely = findLikelySameInvoiceSlot(project.invoices, r.tx.amount)
+        return likely !== -1 ? likely : nextInvoiceSlot(project.invoices, r.tx.amount)
+      })() : null
       return { ...r, status: 'Matched', groupKey: null, projectId, slot }
     }))
   }

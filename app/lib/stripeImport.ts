@@ -115,6 +115,16 @@ function findByStripeInvoiceId(projects: Project[], getWorking: (p: Project) => 
   return null
 }
 
+// A slot is presumed to represent the *same* invoice as an incoming payment when its amount
+// matches and it has no Stripe Invoice ID yet — regardless of whether it's already marked paid.
+// Untagged-but-already-paid is the common case for an invoice that was recorded (and paid) through
+// some other path before this importer could tag it; treating that as "no match" creates a second,
+// duplicate paid invoice instead of just backfilling the missing fee/net/Stripe ID onto the real
+// one. Exported for the manual "pick a project" override in the review UI to use too.
+export function findLikelySameInvoiceSlot(invoices: Invoice[], amount: number): number {
+  return invoices.findIndex(inv => !inv.stripeInvoiceId && inv.amt > 0 && Math.abs(inv.amt - amount) <= 1)
+}
+
 // Builds review rows for the whole parsed batch in one pass.
 //
 // Matching priority mirrors how these payments actually relate to the app's data: invoices are
@@ -151,14 +161,11 @@ export function buildStripePaymentReviewRows(transactions: StripePaymentTx[], pr
     const emailCandidates = email ? projects.filter(p => (p.email || '').trim().toLowerCase() === email) : []
 
     if (emailCandidates.length > 0) {
-      const awaitingCandidates = emailCandidates.filter(p => {
-        const working = getWorking(p)
-        return working.some(inv => !inv.isPaid && inv.amt > 0 && Math.abs(inv.amt - tx.amount) <= 1)
-      })
+      const awaitingCandidates = emailCandidates.filter(p => findLikelySameInvoiceSlot(getWorking(p), tx.amount) !== -1)
       if (awaitingCandidates.length === 1) {
         const project = awaitingCandidates[0]
         const working = getWorking(project)
-        const slot = working.findIndex(inv => !inv.isPaid && inv.amt > 0 && Math.abs(inv.amt - tx.amount) <= 1)
+        const slot = findLikelySameInvoiceSlot(working, tx.amount)
         working[slot] = { ...working[slot], isPaid: true }
         return { key: tx.chargeId, tx, status: 'Matched' as RowStatus, candidates: [project], projectId: project.id, slot, groupKey: null }
       }
