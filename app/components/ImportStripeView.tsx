@@ -1,16 +1,15 @@
 'use client'
 
-import { Dispatch, SetStateAction, useState } from 'react'
-import { Project, fmt, insertProject, upsertProject } from '../lib/data'
+import { Dispatch, SetStateAction, useRef, useState } from 'react'
+import { Project, fmt, fetchProjects, insertProject, upsertProject } from '../lib/data'
 import { emptyInvoice, nextInvoiceSlot } from '../lib/importShared'
 import {
-  StripeInvoiceTx, buildStripeReviewRows, buildShellProject, ReviewRow, RowStatus,
+  parseStripePaymentsCSV, buildStripePaymentReviewRows, buildShellProject,
+  ReviewRow, RowStatus,
 } from '../lib/stripeImport'
 
-type SuggestionState = 'pending' | 'use-project' | 'dismissed' | null
-
 type RowState = ReviewRow & {
-  included: boolean; applied: boolean; suggestionResolved: SuggestionState
+  included: boolean; applied: boolean
   // Preserved so a manually-picked project can be cleared back to the auto-detected state.
   originalStatus: RowStatus; originalGroupKey: string | null
 }
@@ -26,7 +25,6 @@ const statusBadgeClass: Record<RowStatus, string> = {
 function displayBadge(r: RowState): { label: string; cls: string; style?: React.CSSProperties } {
   if (r.applied) return { label: 'Applied', cls: 'badge-paid' }
   if (r.status === 'Already recorded') return { label: 'Already recorded', cls: '', style: { background: 'var(--surface2)', color: 'var(--text3)' } }
-  if (r.suggestion && r.suggestionResolved === 'pending') return { label: 'Possible match', cls: 'badge-partial' }
   return { label: r.status, cls: statusBadgeClass[r.status] }
 }
 
@@ -34,67 +32,61 @@ function ordinal(n: number): string {
   return ['1st', '2nd', '3rd'][n] || `${n + 1}th`
 }
 
-function defaultSince(): string {
-  const d = new Date()
-  d.setDate(d.getDate() - 30)
-  return d.toISOString().slice(0, 10)
-}
-
 export function ImportStripeView({ projects, setProjects }: {
   projects: Project[]
   setProjects: Dispatch<SetStateAction<Project[]>>
 }) {
-  const [since, setSince] = useState(defaultSince())
+  const fileRef = useRef<HTMLInputElement>(null)
   const [rows, setRows] = useState<RowState[]>([])
-  const [fetchError, setFetchError] = useState('')
-  const [fetching, setFetching] = useState(false)
+  const [parseError, setParseError] = useState('')
   const [summary, setSummary] = useState<{ count: number; projectNames: string[] } | null>(null)
   const [applying, setApplying] = useState(false)
 
-  async function fetchInvoices() {
-    setFetching(true)
-    setFetchError('')
+  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
     setSummary(null)
-    try {
-      const res = await fetch('/api/list-stripe-invoices', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ since }),
-      })
-      if (!res.ok) {
-        const text = await res.text()
-        throw new Error(text || 'Failed to fetch Stripe invoices')
-      }
-      const transactions: StripeInvoiceTx[] = await res.json()
+    setParseError('')
+    const reader = new FileReader()
+    reader.onload = async (ev) => {
+      const text = ev.target?.result as string
+      const transactions = parseStripePaymentsCSV(text)
       if (transactions.length === 0) {
-        setFetchError('No paid Stripe invoices found in this date range.')
+        setParseError('No paid transactions found in this file.')
         setRows([])
         return
       }
-      const built = buildStripeReviewRows(transactions, projects)
+      // Re-fetch rather than trust the `projects` prop: if this is a second import run back-to-back,
+      // React may not have re-rendered with the previous import's saved changes yet, and matching
+      // against stale data can silently double-count already-recorded payments.
+      let latest: Project[]
+      try {
+        latest = await fetchProjects()
+        setProjects(latest)
+      } catch (err) {
+        console.error('Failed to refresh projects before building Stripe review rows', err)
+        latest = projects
+      }
+      const built = buildStripePaymentReviewRows(transactions, latest)
       setRows(built.map(r => ({
         ...r,
         included: r.status === 'Matched' || r.status === 'New project',
         applied: false,
-        suggestionResolved: r.suggestion ? 'pending' : null,
         originalStatus: r.status,
         originalGroupKey: r.groupKey,
       })))
-    } catch (err) {
-      setFetchError(err instanceof Error ? err.message : String(err))
-      setRows([])
-    } finally {
-      setFetching(false)
     }
+    reader.readAsText(file)
+    if (fileRef.current) fileRef.current.value = ''
   }
 
   function updateRow(key: string, patch: Partial<RowState>) {
     setRows(prev => prev.map(r => r.key === key ? { ...r, ...patch } : r))
   }
 
-  // Lets the user manually redirect a New/Unmatched row to any existing project — needed when
-  // Stripe's customer name/email has no overlap with what's on file, or the match exists but under
-  // a different month bucket than the invoice's paid date. Clearing restores the auto-detected state.
+  // Lets the user manually redirect a row to any existing project/slot — needed when the payment's
+  // Stripe Invoice ID and email don't line up with what's on file (e.g. the invoice was recorded
+  // before its Stripe Invoice ID was known). Clearing the selection restores the auto-detected state.
   function selectProject(key: string, projectId: number | null) {
     setRows(prev => prev.map(r => {
       if (r.key !== key) return r
@@ -107,40 +99,18 @@ export function ImportStripeView({ projects, setProjects }: {
     }))
   }
 
-  // "Use this project": switch the row from auto-create/unmatched to point at the fuzzy-suggested
-  // client. If that client has projects in more than one month, fall back to a scoped dropdown
-  // (reusing the Ambiguous flow) rather than guessing which month's instance is right.
-  function applySuggestedProject(key: string) {
-    setRows(prev => prev.map(r => {
-      if (r.key !== key || !r.suggestion) return r
-      const suggestedName = r.suggestion.name.trim().toLowerCase()
-      const matches = projects.filter(p => (p.startup || '').trim().toLowerCase() === suggestedName)
-      if (matches.length === 1) {
-        const project = matches[0]
-        return {
-          ...r, status: 'Matched', candidates: [project], projectId: project.id,
-          slot: nextInvoiceSlot(project.invoices, r.tx.amount),
-          groupKey: null, suggestionResolved: 'use-project', included: false,
-        }
-      }
-      return {
-        ...r, status: 'Ambiguous', candidates: matches, projectId: null, slot: null,
-        groupKey: null, suggestionResolved: 'use-project', included: false,
-      }
-    }))
-  }
-
-  function dismissSuggestion(key: string) {
-    setRows(prev => prev.map(r => r.key === key ? { ...r, suggestionResolved: 'dismissed' } : r))
-  }
-
   async function applySelected() {
     const toApply = rows.filter(r => r.included && !r.applied)
     if (toApply.length === 0) return
     setApplying(true)
 
-    const workingProjects = new Map<number, Project>(projects.map(p => [p.id, p]))
-    const originalAmounts = new Map<number, number>(projects.map(p => [p.id, p.amount]))
+    let latestProjects = projects
+    try {
+      latestProjects = await fetchProjects()
+    } catch (err) {
+      console.error('Failed to refresh projects before applying Stripe import', err)
+    }
+    const workingProjects = new Map<number, Project>(latestProjects.map(p => [p.id, p]))
     const newlyCreatedByGroup = new Map<string, number>()
     const createdProjects: Project[] = []
     const existingTouchedIds = new Set<number>()
@@ -153,8 +123,8 @@ export function ImportStripeView({ projects, setProjects }: {
         if (existingId !== undefined) {
           const current = workingProjects.get(existingId)!
           const invs = [...current.invoices, {
-            ...emptyInvoice(), num: r.tx.number, amt: r.tx.amount, stripeFee: r.tx.fee, net: r.tx.amount - r.tx.fee,
-            paid: r.tx.paidAt, isPaid: true, stripeInvoiceId: r.tx.id, stripeInvoiceUrl: r.tx.hostedInvoiceUrl,
+            ...emptyInvoice(), amt: r.tx.amount, stripeFee: r.tx.fee, net: r.tx.net,
+            paid: r.tx.paidAt, isPaid: true, stripeInvoiceId: r.tx.invoiceId,
           }]
           const updated: Project = { ...current, amount: current.amount + r.tx.amount, invoices: invs }
           workingProjects.set(existingId, updated)
@@ -174,16 +144,25 @@ export function ImportStripeView({ projects, setProjects }: {
           }
         }
       } else if (r.projectId !== null && r.slot !== null) {
+        // Recording a payment against an already-recorded invoice: fill in the payment fields
+        // only. `amt`/`num`/`date`/`due` were entered when the invoice itself was recorded, so
+        // they're preserved rather than overwritten — and Booked Amount is untouched, since this
+        // invoice was already counted when it was booked, not just now that it's paid.
         const current = workingProjects.get(r.projectId)
         if (!current) continue
         const invs = [...current.invoices]
         while (invs.length <= r.slot) invs.push(emptyInvoice())
+        const existing = invs[r.slot]
         invs[r.slot] = {
-          ...invs[r.slot], num: r.tx.number, amt: r.tx.amount, stripeFee: r.tx.fee, net: r.tx.amount - r.tx.fee,
-          paid: r.tx.paidAt, isPaid: true, stripeInvoiceId: r.tx.id, stripeInvoiceUrl: r.tx.hostedInvoiceUrl,
+          ...existing,
+          amt: existing.amt || r.tx.amount,
+          stripeFee: r.tx.fee,
+          net: r.tx.net,
+          paid: r.tx.paidAt,
+          isPaid: true,
+          stripeInvoiceId: existing.stripeInvoiceId || r.tx.invoiceId,
         }
-        const shouldAccumulate = (originalAmounts.get(r.projectId) ?? 0) === 0
-        const updated: Project = { ...current, invoices: invs, amount: shouldAccumulate ? current.amount + r.tx.amount : current.amount }
+        const updated: Project = { ...current, invoices: invs }
         workingProjects.set(r.projectId, updated)
         existingTouchedIds.add(r.projectId)
         touchedNames.set(r.projectId, updated.startup)
@@ -197,12 +176,10 @@ export function ImportStripeView({ projects, setProjects }: {
       console.error('Failed to save one or more projects updated from Stripe import', err)
     }
 
-    setProjects(prev => {
-      const byId = new Map(prev.map(p => [p.id, p]))
-      existingTouchedIds.forEach(id => { if (workingProjects.has(id)) byId.set(id, workingProjects.get(id)!) })
-      createdProjects.forEach(p => byId.set(p.id, p))
-      return [...byId.values()].sort((a, b) => a.id - b.id)
-    })
+    const byId = new Map(latestProjects.map(p => [p.id, p]))
+    existingTouchedIds.forEach(id => { if (workingProjects.has(id)) byId.set(id, workingProjects.get(id)!) })
+    createdProjects.forEach(p => byId.set(p.id, p))
+    setProjects([...byId.values()].sort((a, b) => a.id - b.id))
 
     setRows(prev => prev.map(r => appliedKeys.has(r.key) ? { ...r, applied: true, included: false } : r))
     setSummary({ count: appliedKeys.size, projectNames: [...new Set(touchedNames.values())] })
@@ -214,13 +191,7 @@ export function ImportStripeView({ projects, setProjects }: {
   return (
     <div style={{ padding: '1.5rem 0', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <label style={{ fontSize: 12, color: 'var(--text2)', display: 'flex', alignItems: 'center', gap: 6 }}>
-          Since
-          <input type="date" className="cell-input" value={since} onChange={e => setSince(e.target.value)} />
-        </label>
-        <button className="btn" disabled={fetching} onClick={fetchInvoices}>
-          {fetching ? 'Fetching…' : 'Fetch Stripe Invoices'}
-        </button>
+        <input ref={fileRef} type="file" accept=".csv" onChange={handleFile} style={{ fontSize: 12 }} />
         {rows.length > 0 && (
           <button className="btn btn-primary" disabled={selectedCount === 0 || applying} onClick={applySelected}>
             {applying ? 'Applying…' : `Apply Selected (${selectedCount})`}
@@ -228,11 +199,11 @@ export function ImportStripeView({ projects, setProjects }: {
         )}
       </div>
 
-      {fetchError && <div style={{ fontSize: 12, color: 'var(--red)' }}>{fetchError}</div>}
+      {parseError && <div style={{ fontSize: 12, color: 'var(--red)' }}>{parseError}</div>}
 
       {summary && (
         <div style={{ fontSize: 12, color: 'var(--green)' }}>
-          {summary.count} invoice{summary.count !== 1 ? 's' : ''} updated
+          {summary.count} payment{summary.count !== 1 ? 's' : ''} recorded
           {summary.projectNames.length > 0 && <> — {summary.projectNames.join(', ')}</>}
         </div>
       )}
@@ -244,7 +215,7 @@ export function ImportStripeView({ projects, setProjects }: {
               <tr>
                 <th></th>
                 <th>Date</th>
-                <th>Client</th>
+                <th>Customer Email</th>
                 <th>Description</th>
                 <th>Amount</th>
                 <th>Fee</th>
@@ -257,7 +228,6 @@ export function ImportStripeView({ projects, setProjects }: {
             <tbody>
               {rows.map(r => {
                 const isRecorded = r.status === 'Already recorded'
-                const pendingSuggestion = !!(r.suggestion && r.suggestionResolved === 'pending')
                 const willCreateNew = r.projectId === null && r.groupKey !== null
                 const projectOptions = r.candidates.length > 1 ? r.candidates : projects
                 const selectedProject = r.projectId !== null ? projects.find(p => p.id === r.projectId) : undefined
@@ -271,30 +241,18 @@ export function ImportStripeView({ projects, setProjects }: {
                         style={{ cursor: 'pointer' }} />
                     </td>
                     <td>{r.tx.paidAt}</td>
-                    <td>{r.tx.customerName || r.tx.customerEmail}</td>
+                    <td>{r.tx.customerEmail}</td>
                     <td style={{ color: 'var(--text2)' }}>{r.tx.description}</td>
                     <td className="amt">{fmt(r.tx.amount)}</td>
                     <td className="amt">{fmt(r.tx.fee)}</td>
-                    <td className="amt">{fmt(r.tx.amount - r.tx.fee)}</td>
+                    <td className="amt">{fmt(r.tx.net)}</td>
                     <td>
                       {isRecorded ? (
                         <span style={{ color: 'var(--text3)' }}>—</span>
-                      ) : pendingSuggestion ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <span style={{ fontSize: 11, color: 'var(--amber)' }}>
-                            Did you mean: <strong>{r.suggestion!.name}</strong>?
-                          </span>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button className="btn" style={{ fontSize: 10, padding: '2px 6px' }}
-                              onClick={() => applySuggestedProject(r.key)}>Use this project</button>
-                            <button className="btn" style={{ fontSize: 10, padding: '2px 6px' }}
-                              onClick={() => dismissSuggestion(r.key)}>No, create new</button>
-                          </div>
-                        </div>
                       ) : (
                         <select className="cell-input" value={r.projectId ?? ''} disabled={r.applied}
                           onChange={e => selectProject(r.key, e.target.value ? +e.target.value : null)}>
-                          <option value="">{willCreateNew ? `+ New — ${r.tx.customerName || r.tx.customerEmail}` : '— select —'}</option>
+                          <option value="">{willCreateNew ? `+ New — ${r.tx.customerEmail}` : '— select —'}</option>
                           {[...projectOptions].sort((a, b) => a.startup.localeCompare(b.startup)).map(p => (
                             <option key={p.id} value={p.id}>{p.startup} ({p.month}){p.email ? ` — ${p.email}` : ''}</option>
                           ))}
@@ -303,8 +261,6 @@ export function ImportStripeView({ projects, setProjects }: {
                     </td>
                     <td>
                       {isRecorded ? (
-                        <span style={{ color: 'var(--text3)' }}>—</span>
-                      ) : pendingSuggestion ? (
                         <span style={{ color: 'var(--text3)' }}>—</span>
                       ) : willCreateNew ? (
                         <span style={{ color: 'var(--text2)', fontStyle: 'italic' }}>new</span>
