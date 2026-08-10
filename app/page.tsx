@@ -800,7 +800,7 @@ export default function App() {
                   Mark Ready to Bill
                 </label>
               </div>
-              {detail.invoicedAt && detail.invoicedAt.length > 0 && (
+              {detail.invoicedAt && detail.invoicedAt.length > 0 ? (
                 <div className="pe-group full" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ fontSize: 11, color: 'var(--blue-text)' }}>Invoiced {detail.invoicedAt}</span>
                   <button
@@ -809,6 +809,16 @@ export default function App() {
                     onClick={() => updateField(detail.id, 'invoicedAt', '')}
                   >
                     Remove
+                  </button>
+                </div>
+              ) : (
+                <div className="pe-group full" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    className="btn"
+                    style={{ fontSize: 11, padding: '2px 8px' }}
+                    onClick={() => updateField(detail.id, 'invoicedAt', new Date().toISOString().slice(0, 10))}
+                  >
+                    Mark as Invoiced
                   </button>
                 </div>
               )}
