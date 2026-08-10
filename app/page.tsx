@@ -379,6 +379,11 @@ export default function App() {
   function openDetail(id: number | null) {
     setDetailId(id)
     setSaveStatus('idle')
+    // stripeMsg/stripeLoading are keyed by invoice-slot index (0/1/2), not project id — carrying
+    // them over to a different project's detail panel showed the previous project's "View in
+    // Stripe" link (and could open its invoice) before this project's button was ever clicked.
+    setStripeMsg({})
+    setStripeLoading(null)
   }
 
   const detail = projects.find(p => p.id === detailId)
