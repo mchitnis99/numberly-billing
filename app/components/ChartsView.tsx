@@ -175,21 +175,29 @@ export function ChartsView({ projects }: { projects: Project[] }) {
 
   // 2026 bookings by delivery type — stacked bar per month
   const KNOWN_DELIVERIES = ['FM', 'FM Update', 'Advisory', 'Pitch Deck', 'BP', 'Fractional CFO']
-  function normalizeDelivery(raw: string | undefined): string {
-    const d = raw?.trim() ?? ''
-    if (d === 'PD') return 'Pitch Deck'
-    if (KNOWN_DELIVERIES.includes(d)) return d
-    return 'Other'
+  // Delivery type allows picking more than one (e.g. "Advisory, PD"), stored as a comma-separated
+  // string — split it out so each selected type is recognized on its own instead of the whole
+  // string falling through to "Other" because it doesn't exactly match a single known value.
+  function normalizeDelivery(raw: string | undefined): string[] {
+    const parts = (raw ?? '').split(',').map(s => s.trim()).filter(Boolean)
+    return parts.map(d => d === 'PD' ? 'Pitch Deck' : KNOWN_DELIVERIES.includes(d) ? d : 'Other')
   }
 
   const projects2026 = projects.filter(p => extractYear(p.month) === '2026')
-  const deliveries = [...new Set(projects2026.map(p => normalizeDelivery(p.delivery)))].filter(Boolean).sort()
+  const deliveries = [...new Set(projects2026.flatMap(p => normalizeDelivery(p.delivery)))].sort()
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
   const deliveryData = MONTHS.map(m => {
     const month = m + ' 2026'
     const row: Record<string, string | number> = { month: m }
-    deliveries.forEach(d => {
-      row[d] = projects.filter(p => normalizeMonth(p.month) === month && normalizeDelivery(p.delivery) === d).reduce((s, p) => s + p.amount, 0)
+    deliveries.forEach(d => { row[d] = 0 })
+    // A project's Booked Amount covers all of its selected delivery types together, not each one
+    // in full — split it evenly across them so the stacked bar still totals to the real monthly
+    // Booked figure instead of over-counting a multi-type project once per type.
+    projects.filter(p => normalizeMonth(p.month) === month).forEach(p => {
+      const types = normalizeDelivery(p.delivery)
+      if (types.length === 0) return
+      const share = p.amount / types.length
+      types.forEach(d => { row[d] = (row[d] as number) + share })
     })
     return row
   })
