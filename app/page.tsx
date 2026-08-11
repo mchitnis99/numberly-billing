@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Project, Invoice, Allocation, paymentStatus, pipelineStatus, totalNetReceived, remainingBalance, invoiceNet, fmt, ALLOC_COLORS, parseCSVRow,
   fetchProjects, insertProject, insertProjects, upsertProject, deleteProject as deleteProjectRow,
@@ -13,6 +14,8 @@ import { ImportStripeView } from './components/ImportStripeView'
 
 type SortKey = 'month' | 'client' | 'amount' | 'balance' | 'status' | 'date' | 'readyForBilling'
 type View = 'active' | 'outstanding' | 'ready' | 'invoiced' | 'paid' | 'bad-debt' | 'charts' | 'allocations' | 'import-upwork' | 'import-stripe'
+
+const DELIVERY_OPTIONS = ['FM','FM Update','PD','BP','Advisory','Bookkeeping','Fractional CFO']
 
 const MONTH_ORDER = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 const MONTH_OPTIONS: string[] = []
@@ -395,6 +398,74 @@ export default function App() {
   const readyCount = projects.filter(p => p.readyForBilling).length
   const invoicedCount = projects.filter(p => !!(p.invoicedAt && p.invoicedAt.length > 0) && paymentStatus(p) !== 'Fully paid').length
 
+  // Delivery type allows picking more than one (e.g. "FM, Advisory") — stored as a single
+  // comma-separated string rather than changing the field to an array, so no data migration is
+  // needed and every other reader of `delivery` (filters, CSV export, historic-import mapping)
+  // keeps working unchanged.
+  function DeliveryMultiSelect({ value, onChange, display }: {
+    value: string; onChange: (v: string) => void; display: 'panel' | 'cell'
+  }) {
+    const [open, setOpen] = useState(false)
+    const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+    const triggerRef = useRef<HTMLElement>(null)
+    const dropdownRef = useRef<HTMLDivElement>(null)
+    const selected = value ? value.split(',').map(s => s.trim()).filter(Boolean) : []
+
+    useEffect(() => {
+      if (!open) return
+      function handleClick(e: MouseEvent) {
+        const target = e.target as Node
+        if (triggerRef.current?.contains(target)) return
+        if (dropdownRef.current?.contains(target)) return
+        setOpen(false)
+      }
+      document.addEventListener('mousedown', handleClick)
+      return () => document.removeEventListener('mousedown', handleClick)
+    }, [open])
+
+    // Rendered via a portal, positioned from the trigger's actual screen coordinates — the table
+    // cell version otherwise gets clipped by .table-wrap's `overflow: auto`.
+    function openMenu() {
+      const rect = triggerRef.current?.getBoundingClientRect()
+      if (rect) setPos({ top: rect.bottom + 4, left: rect.left })
+      setOpen(o => !o)
+    }
+
+    function toggle(opt: string) {
+      const next = selected.includes(opt) ? selected.filter(o => o !== opt) : [...selected, opt]
+      onChange(next.join(', '))
+    }
+
+    const text = selected.length ? selected.join(', ') : null
+
+    return (
+      <>
+        {display === 'panel' ? (
+          <button ref={triggerRef as React.RefObject<HTMLButtonElement>} type="button" className="pe-input" onClick={openMenu}
+            style={{ textAlign: 'left', cursor: 'pointer' }}>
+            {text || <span style={{ color: 'var(--text3)' }}>— select —</span>}
+          </button>
+        ) : (
+          <span ref={triggerRef as React.RefObject<HTMLSpanElement>} className="cell-value" onClick={openMenu} title="Click to edit">
+            {text || <span style={{ color: 'var(--text3)' }}>—</span>}
+          </span>
+        )}
+        {open && pos && createPortal(
+          <div ref={dropdownRef} className="multiselect-dropdown" style={{ top: pos.top, left: pos.left }}>
+            {DELIVERY_OPTIONS.map(opt => (
+              <label key={opt} className="multiselect-option">
+                <input type="checkbox" checked={selected.includes(opt)} onChange={() => toggle(opt)}
+                  style={{ cursor: 'pointer' }} />
+                {opt}
+              </label>
+            ))}
+          </div>,
+          document.body
+        )}
+      </>
+    )
+  }
+
   function InlineEdit({ id, field, value, type = 'text', options }: {
     id: number; field: string; value: string | number | boolean; type?: string; options?: string[]
   }) {
@@ -466,6 +537,9 @@ export default function App() {
         .import-menu-dropdown { position: absolute; top: calc(100% + 4px); right: 0; min-width: 190px; background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0,0,0,0.25); z-index: 40; overflow: hidden; padding: 4px; }
         .import-menu-item { display: block; width: 100%; text-align: left; padding: 7px 10px; font-size: 12px; background: transparent; border: none; border-radius: 6px; color: var(--text); cursor: pointer; font-family: inherit; white-space: nowrap; }
         .import-menu-item:hover { background: var(--surface2); }
+        .multiselect-dropdown { position: fixed; min-width: 170px; background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0,0,0,0.25); z-index: 100; padding: 4px; display: flex; flex-direction: column; gap: 1px; }
+        .multiselect-option { display: flex; align-items: center; gap: 7px; padding: 6px 8px; font-size: 12px; border-radius: 6px; color: var(--text); cursor: pointer; white-space: nowrap; }
+        .multiselect-option:hover { background: var(--surface2); }
         .wrap { max-width: 1400px; margin: 0 auto; padding: 0 1.25rem 3rem; }
         .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px,1fr)); gap: 8px; margin: 1rem 0; }
         .metric { background: var(--surface2); border-radius: var(--radius); padding: 0.75rem 1rem; border: 0.5px solid var(--border); }
@@ -697,7 +771,7 @@ export default function App() {
                         title="Mark as done" />
                     </td>
                     <td><InlineEdit id={p.id} field="month" value={p.month.replace(/,/g, '').trim()} options={MONTH_OPTIONS} /></td>
-                    <td><InlineEdit id={p.id} field="delivery" value={p.delivery} options={['FM','FM Update','PD','BP','Advisory','Bookkeeping','Fractional CFO']} /></td>
+                    <td><DeliveryMultiSelect display="cell" value={p.delivery} onChange={v => updateField(p.id, 'delivery', v)} /></td>
                     <td style={{ fontWeight: 500 }}><InlineEdit id={p.id} field="startup" value={p.startup} /></td>
                     <td style={{ color: 'var(--text2)', fontStyle: p.description ? 'normal' : 'italic' }}><InlineEdit id={p.id} field="description" value={p.description} /></td>
                     <td><InlineEdit id={p.id} field="soldBy" value={p.soldBy} /></td>
@@ -763,7 +837,7 @@ export default function App() {
                 ['Month', 'month', 'select', MONTH_OPTIONS],
                 ['New / Repeat', 'newrep', 'select', ['New','Repeat']],
                 ['Channel', 'channel', 'select', ['UW','Repeat','Referral','Website']],
-                ['Delivery type', 'delivery', 'select', ['FM','FM Update','PD','BP','Advisory','Bookkeeping','Fractional CFO']],
+                ['Delivery type', 'delivery', 'select', DELIVERY_OPTIONS],
                 ['Sold by', 'soldBy', 'text'],
                 ['Contact', 'contact', 'text'],
                 ['Email', 'email', 'text'],
@@ -775,7 +849,10 @@ export default function App() {
               ] as [string, string, string, string[]?][]).map(([label, field, type, opts]) => (
                 <div className="pe-group" key={field}>
                   <div className="pe-label">{label}</div>
-                  {opts ? (
+                  {field === 'delivery' ? (
+                    <DeliveryMultiSelect display="panel" value={detail.delivery}
+                      onChange={v => updateField(detail.id, 'delivery', v)} />
+                  ) : opts ? (
                     <select className="pe-input" value={String((detail as Record<string,unknown>)[field] || '')}
                       onChange={e => updateField(detail.id, field, e.target.value)}>
                       {opts.map(o => <option key={o} value={o}>{o}</option>)}
