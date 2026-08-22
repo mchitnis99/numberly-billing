@@ -51,7 +51,7 @@ function emptyProject(id: number): Project {
   return {
     id, newrep: 'New', month: '', channel: 'UW', delivery: 'FM', startup: '',
     modelDesc: '', soldBy: 'M', alloc: emptyAlloc(), description: '', upworkName: '', country: 'US',
-    contact: '', email: '', date: '', amount: 0, billingThru: 'UW', invoicingValue: '',
+    contact: '', email: '', date: '', amount: 0, billingThru: 'Upwork', invoicingValue: '',
     billingDetails: '',
     readyForBilling: false, badDebt: false, done: false, importedBalance: 0, importedData: false, notes: '', invoices: [emptyInv()],
     stripeInvoiceId: '', stripeInvoiceUrl: '', invoicedAt: '',
@@ -777,7 +777,7 @@ export default function App() {
                     <td><InlineEdit id={p.id} field="soldBy" value={p.soldBy} /></td>
                     <td><InlineEdit id={p.id} field="contact" value={p.contact} /></td>
                     <td className="amt"><InlineEdit id={p.id} field="amount" value={p.amount} type="number" /></td>
-                    <td><InlineEdit id={p.id} field="billingThru" value={p.billingThru} options={['UW','Stripe','Bank Transfer','Open Link']} /></td>
+                    <td><InlineEdit id={p.id} field="billingThru" value={p.billingThru} options={['Upwork','Stripe','Bank Transfer','Open Link']} /></td>
                     <td>
                       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
                         <span className={`badge badge-${badgeClass}`}>{ps}</span>
@@ -844,7 +844,7 @@ export default function App() {
                 ['Country', 'country', 'text'],
                 ['Contract date', 'date', 'text'],
                 ['Booked amount', 'amount', 'number'],
-                ['Billing thru', 'billingThru', 'select', ['UW','Stripe','Bank Transfer','Open Link']],
+                ['Billing thru', 'billingThru', 'select', ['Upwork','Stripe','Bank Transfer','Open Link']],
                 ['Upwork name', 'upworkName', 'text'],
               ] as [string, string, string, string[]?][]).map(([label, field, type, opts]) => (
                 <div className="pe-group" key={field}>
