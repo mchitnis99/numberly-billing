@@ -29,9 +29,20 @@ export function invoiceNumIds(numField: string | undefined): string[] {
 // the total billed and the fee paid to Upwork" (weekly timesheets shouldn't each need their own
 // invoice slot, and the Detail view only has room for 3 anyway). No-ops if this exact transaction
 // was already folded in, so it's safe to call redundantly.
+//
+// A slot that's already paid, untagged (no transaction ID recorded yet), and already close to
+// this transaction's amount is treated as *this same transaction* recorded some other way (a
+// legacy bulk-import placeholder, a manual entry) — tagged with the ID rather than added to,
+// since adding would double it. This is the same class of bug fixed for the Stripe importer's
+// findLikelySameInvoiceSlot: without it, a real transaction landing on top of an untagged
+// placeholder for the same amount silently doubles the invoice instead of just identifying it.
 export function accumulateInvoice(existing: Invoice, tx: { amt: number; fee: number; net: number; paid: string; txId: string }): Invoice {
   const existingIds = invoiceNumIds(existing.num)
   if (existingIds.includes(tx.txId)) return existing
+  const looksLikeSameInvoice = existingIds.length === 0 && existing.isPaid && Math.abs((existing.amt || 0) - tx.amt) <= 1
+  if (looksLikeSameInvoice) {
+    return { ...existing, num: tx.txId, paid: tx.paid, isPaid: true }
+  }
   return {
     ...existing,
     amt: (existing.amt || 0) + tx.amt,
