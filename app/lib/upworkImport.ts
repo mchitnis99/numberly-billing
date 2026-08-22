@@ -76,6 +76,11 @@ export function parseUpworkCSV(text: string): UpworkTransaction[] {
       if (amt > 0) grossAmount += amt
       else if (amt < 0) fee += Math.abs(amt)
     }
+    // Groups with no positive line at all (ACH withdrawals to the bank, account-level fees, etc.)
+    // aren't client billing events — surfacing them as reviewable "transactions" just clutters the
+    // import screen with $0 unmatched rows that can never be applied to anything.
+    if (grossAmount <= 0) continue
+
     // Prefer the positive-amount row for date/client/contract when the group disagrees
     const primaryRow = rows.find(r => parseAmt(r['Amount $']) > 0) || rows[0]
     const date = (primaryRow['Date'] || '').trim()
