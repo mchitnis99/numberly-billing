@@ -202,6 +202,22 @@ export function ChartsView({ projects }: { projects: Project[] }) {
     return row
   })
 
+  // Top clients by lifetime billing (Booked Amount), across all months/years. Some startup names
+  // carry a trailing address/newline (e.g. "Night & Day Drinks Group Ltd\n71-75 Shelton Street...")
+  // — group and display by just the first line so those don't fragment into separate rows.
+  const clientName = (startup: string) => (startup || '').split('\n')[0].trim()
+  const lifetimeByClient = new Map<string, number>()
+  projects.forEach(p => {
+    const name = clientName(p.startup)
+    if (!name) return
+    lifetimeByClient.set(name, (lifetimeByClient.get(name) || 0) + p.amount)
+  })
+  const TOP_CLIENTS_N = 10
+  const topClients = [...lifetimeByClient.entries()]
+    .map(([client, total]) => ({ client, total }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, TOP_CLIENTS_N)
+
   return (
     <div style={{ padding: '1.5rem 0', display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
 
@@ -326,6 +342,23 @@ export function ChartsView({ projects }: { projects: Project[] }) {
                     background={{ fill: 'transparent' }}
                   />
                 ))}
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+      </div>
+
+      <div>
+        <div style={sectionLabel}>Top Clients by Lifetime Billing</div>
+        {topClients.length === 0
+          ? <p style={{ fontSize: 12, color: 'var(--text3)' }}>No data yet.</p>
+          : (
+            <ResponsiveContainer width="100%" height={Math.max(240, topClients.length * 32)}>
+              <BarChart data={topClients} layout="vertical" margin={{ top: 4, right: 40, bottom: 8, left: 8 }}>
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border)" />
+                <XAxis type="number" tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
+                <YAxis type="category" dataKey="client" tick={{ fontSize: 11, fill: 'var(--text2)' }} axisLine={false} tickLine={false} width={150} />
+                <Tooltip formatter={(v) => [fmt(v as number), 'Lifetime Billing']} cursor={{ fill: 'rgba(255,255,255,0.04)' }} contentStyle={tooltipStyle} />
+                <Bar dataKey="total" fill="#534AB7" radius={[0, 3, 3, 0]} background={{ fill: 'transparent' }} />
               </BarChart>
             </ResponsiveContainer>
           )}
