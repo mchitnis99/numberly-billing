@@ -221,74 +221,93 @@ export function ChartsView({ projects }: { projects: Project[] }) {
   return (
     <div style={{ padding: '1.5rem 0', display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
 
-      <div>
-        <div style={sectionLabel}>Monthly Booked vs Collected</div>
-        <ResponsiveContainer width="100%" height={280}>
-          <BarChart data={monthlyChartData} margin={{ top: 4, right: 16, bottom: 52, left: 56 }} barGap={2} barCategoryGap="30%">
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-            <XAxis dataKey="month" angle={-45} textAnchor="end" tick={{ fontSize: 10, fill: 'var(--text2)' }} interval={0} />
-            <YAxis tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
-            <Tooltip formatter={(v, name) => [fmt(v as number), name]} cursor={{ fill: 'rgba(255,255,255,0.04)' }} contentStyle={darkTooltip} />
-            <Legend wrapperStyle={{ fontSize: 11, paddingTop: 48 }} />
-            <Bar dataKey="Booked" fill="#534AB7" radius={[3, 3, 0, 0]} background={{ fill: 'transparent' }} />
-            <Bar dataKey="Collected" fill="#1D9E75" radius={[3, 3, 0, 0]} background={{ fill: 'transparent' }} />
-          </BarChart>
-        </ResponsiveContainer>
-        <div className="table-wrap" style={{ marginTop: '1rem' }}>
-          <table style={{ minWidth: 'auto', tableLayout: 'auto' }}>
-            <thead>
-              <tr>
-                <th>Month</th>
-                <th>Booked</th>
-                <th>Collected</th>
-                <th>Pending</th>
-                <th>J $</th>
-                <th>J %</th>
-                <th>M $</th>
-                <th>M %</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tableRows.length === 0
-                ? <tr><td colSpan={8}>No data</td></tr>
-                : tableRows.map(row => {
-                  const pending = row.Collected !== null ? row.Booked - row.Collected : null
-                  return (
-                    <tr key={row.month}>
-                      <td>{row.month}</td>
-                      <td className="amt">{fmt(row.Booked)}</td>
-                      <td className="amt">{row.Collected !== null ? fmt(row.Collected) : '—'}</td>
-                      <td className="amt" style={{ color: pending !== null && pending < 0 ? 'var(--red)' : 'var(--text3)' }}>{pending !== null ? fmt(pending) : '—'}</td>
-                      <td className="amt">{fmt(row.jAmt)}</td>
-                      <td className="amt">{row.jPct !== null ? Math.round(row.jPct) + '%' : '—'}</td>
-                      <td className="amt">{fmt(row.mAmt)}</td>
-                      <td className="amt">{row.mPct !== null ? Math.round(row.mPct) + '%' : '—'}</td>
-                    </tr>
-                  )
-                })}
-            </tbody>
-            {tableRows.length > 0 && (
-              <tfoot>
-                {[total2026, totalAll].map(t => {
-                  const pending = t.Collected !== null ? t.Booked - t.Collected : null
-                  return (
-                    <tr key={t.label}>
-                      <td style={{ fontWeight: 600 }}>{t.label}</td>
-                      <td className="amt" style={{ fontWeight: 600 }}>{fmt(t.Booked)}</td>
-                      <td className="amt" style={{ fontWeight: 600 }}>{t.Collected !== null ? fmt(t.Collected) : '—'}</td>
-                      <td className="amt" style={{ fontWeight: 600, color: pending !== null && pending < 0 ? 'var(--red)' : 'var(--text3)' }}>
-                        {pending !== null ? fmt(pending) : '—'}
-                      </td>
-                      <td className="amt" style={{ fontWeight: 600 }}>{fmt(t.jAmt)}</td>
-                      <td className="amt" style={{ fontWeight: 600 }}>{t.jPct !== null ? Math.round(t.jPct) + '%' : '—'}</td>
-                      <td className="amt" style={{ fontWeight: 600 }}>{fmt(t.mAmt)}</td>
-                      <td className="amt" style={{ fontWeight: 600 }}>{t.mPct !== null ? Math.round(t.mPct) + '%' : '—'}</td>
-                    </tr>
-                  )
-                })}
-              </tfoot>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem', alignItems: 'start' }}>
+        <div>
+          <div style={sectionLabel}>Monthly Booked vs Collected</div>
+          <ResponsiveContainer width="100%" height={280}>
+            <BarChart data={monthlyChartData} margin={{ top: 4, right: 16, bottom: 52, left: 56 }} barGap={2} barCategoryGap="30%">
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+              <XAxis dataKey="month" angle={-45} textAnchor="end" tick={{ fontSize: 10, fill: 'var(--text2)' }} interval={0} />
+              <YAxis tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
+              <Tooltip formatter={(v, name) => [fmt(v as number), name]} cursor={{ fill: 'rgba(255,255,255,0.04)' }} contentStyle={darkTooltip} />
+              <Legend wrapperStyle={{ fontSize: 11, paddingTop: 48 }} />
+              <Bar dataKey="Booked" fill="#534AB7" radius={[3, 3, 0, 0]} background={{ fill: 'transparent' }} />
+              <Bar dataKey="Collected" fill="#1D9E75" radius={[3, 3, 0, 0]} background={{ fill: 'transparent' }} />
+            </BarChart>
+          </ResponsiveContainer>
+          <div className="table-wrap" style={{ marginTop: '1rem' }}>
+            <table style={{ minWidth: 'auto', tableLayout: 'auto' }}>
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Booked</th>
+                  <th>Collected</th>
+                  <th>Pending</th>
+                  <th>J $</th>
+                  <th>J %</th>
+                  <th>M $</th>
+                  <th>M %</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tableRows.length === 0
+                  ? <tr><td colSpan={8}>No data</td></tr>
+                  : tableRows.map(row => {
+                    const pending = row.Collected !== null ? row.Booked - row.Collected : null
+                    return (
+                      <tr key={row.month}>
+                        <td>{row.month}</td>
+                        <td className="amt">{fmt(row.Booked)}</td>
+                        <td className="amt">{row.Collected !== null ? fmt(row.Collected) : '—'}</td>
+                        <td className="amt" style={{ color: pending !== null && pending < 0 ? 'var(--red)' : 'var(--text3)' }}>{pending !== null ? fmt(pending) : '—'}</td>
+                        <td className="amt">{fmt(row.jAmt)}</td>
+                        <td className="amt">{row.jPct !== null ? Math.round(row.jPct) + '%' : '—'}</td>
+                        <td className="amt">{fmt(row.mAmt)}</td>
+                        <td className="amt">{row.mPct !== null ? Math.round(row.mPct) + '%' : '—'}</td>
+                      </tr>
+                    )
+                  })}
+              </tbody>
+              {tableRows.length > 0 && (
+                <tfoot>
+                  {[total2026, totalAll].map(t => {
+                    const pending = t.Collected !== null ? t.Booked - t.Collected : null
+                    return (
+                      <tr key={t.label}>
+                        <td style={{ fontWeight: 600 }}>{t.label}</td>
+                        <td className="amt" style={{ fontWeight: 600 }}>{fmt(t.Booked)}</td>
+                        <td className="amt" style={{ fontWeight: 600 }}>{t.Collected !== null ? fmt(t.Collected) : '—'}</td>
+                        <td className="amt" style={{ fontWeight: 600, color: pending !== null && pending < 0 ? 'var(--red)' : 'var(--text3)' }}>
+                          {pending !== null ? fmt(pending) : '—'}
+                        </td>
+                        <td className="amt" style={{ fontWeight: 600 }}>{fmt(t.jAmt)}</td>
+                        <td className="amt" style={{ fontWeight: 600 }}>{t.jPct !== null ? Math.round(t.jPct) + '%' : '—'}</td>
+                        <td className="amt" style={{ fontWeight: 600 }}>{fmt(t.mAmt)}</td>
+                        <td className="amt" style={{ fontWeight: 600 }}>{t.mPct !== null ? Math.round(t.mPct) + '%' : '—'}</td>
+                      </tr>
+                    )
+                  })}
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <div style={sectionLabel}>Top Clients by Lifetime Billing</div>
+          {topClients.length === 0
+            ? <p style={{ fontSize: 12, color: 'var(--text3)' }}>No data yet.</p>
+            : (
+              <ResponsiveContainer width="100%" height={Math.max(240, topClients.length * 32)}>
+                <BarChart data={topClients} layout="vertical" margin={{ top: 4, right: 40, bottom: 8, left: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border)" />
+                  <XAxis type="number" tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="client" tick={{ fontSize: 11, fill: 'var(--text2)' }} axisLine={false} tickLine={false} width={150} />
+                  <Tooltip formatter={(v) => [fmt(v as number), 'Lifetime Billing']} cursor={{ fill: 'rgba(255,255,255,0.04)' }} contentStyle={tooltipStyle} />
+                  <Bar dataKey="total" fill="#534AB7" radius={[0, 3, 3, 0]} background={{ fill: 'transparent' }} />
+                </BarChart>
+              </ResponsiveContainer>
             )}
-          </table>
         </div>
       </div>
 
@@ -342,23 +361,6 @@ export function ChartsView({ projects }: { projects: Project[] }) {
                     background={{ fill: 'transparent' }}
                   />
                 ))}
-              </BarChart>
-            </ResponsiveContainer>
-          )}
-      </div>
-
-      <div>
-        <div style={sectionLabel}>Top Clients by Lifetime Billing</div>
-        {topClients.length === 0
-          ? <p style={{ fontSize: 12, color: 'var(--text3)' }}>No data yet.</p>
-          : (
-            <ResponsiveContainer width="100%" height={Math.max(240, topClients.length * 32)}>
-              <BarChart data={topClients} layout="vertical" margin={{ top: 4, right: 40, bottom: 8, left: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border)" />
-                <XAxis type="number" tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
-                <YAxis type="category" dataKey="client" tick={{ fontSize: 11, fill: 'var(--text2)' }} axisLine={false} tickLine={false} width={150} />
-                <Tooltip formatter={(v) => [fmt(v as number), 'Lifetime Billing']} cursor={{ fill: 'rgba(255,255,255,0.04)' }} contentStyle={tooltipStyle} />
-                <Bar dataKey="total" fill="#534AB7" radius={[0, 3, 3, 0]} background={{ fill: 'transparent' }} />
               </BarChart>
             </ResponsiveContainer>
           )}
