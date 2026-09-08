@@ -298,13 +298,13 @@ export function ChartsView({ projects }: { projects: Project[] }) {
           {topClients.length === 0
             ? <p style={{ fontSize: 12, color: 'var(--text3)' }}>No data yet.</p>
             : (
-              <ResponsiveContainer width="100%" height={Math.max(240, topClients.length * 32)}>
-                <BarChart data={topClients} layout="vertical" margin={{ top: 4, right: 40, bottom: 8, left: 8 }}>
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border)" />
-                  <XAxis type="number" tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
-                  <YAxis type="category" dataKey="client" tick={{ fontSize: 11, fill: 'var(--text2)' }} axisLine={false} tickLine={false} width={150} />
-                  <Tooltip formatter={(v) => [fmt(v as number), 'Lifetime Billing']} cursor={{ fill: 'rgba(255,255,255,0.04)' }} contentStyle={tooltipStyle} />
-                  <Bar dataKey="total" fill="#534AB7" radius={[0, 3, 3, 0]} background={{ fill: 'transparent' }} />
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart data={topClients} margin={{ top: 4, right: 16, bottom: 52, left: 56 }} barCategoryGap="30%">
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                  <XAxis dataKey="client" angle={-45} textAnchor="end" tick={{ fontSize: 10, fill: 'var(--text2)' }} interval={0} />
+                  <YAxis tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
+                  <Tooltip formatter={(v) => [fmt(v as number), 'Lifetime Billing']} cursor={{ fill: 'rgba(255,255,255,0.04)' }} contentStyle={darkTooltip} />
+                  <Bar dataKey="total" fill="#534AB7" radius={[3, 3, 0, 0]} background={{ fill: 'transparent' }} />
                 </BarChart>
               </ResponsiveContainer>
             )}
