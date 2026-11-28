@@ -174,7 +174,7 @@ export function ChartsView({ projects }: { projects: Project[] }) {
   }))
 
   // 2026 bookings by delivery type — stacked bar per month
-  const KNOWN_DELIVERIES = ['FM', 'FM Update', 'Advisory', 'Pitch Deck', 'BP', 'Fractional CFO']
+  const KNOWN_DELIVERIES = ['FM', 'FM Update', 'Advisory', 'Pitch Deck', 'BP', 'Fractional CFO', 'Custom Tool Building']
   // Delivery type allows picking more than one (e.g. "Advisory, PD"), stored as a comma-separated
   // string — split it out so each selected type is recognized on its own instead of the whole
   // string falling through to "Other" because it doesn't exactly match a single known value.

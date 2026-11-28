@@ -15,7 +15,7 @@ import { ImportStripeView } from './components/ImportStripeView'
 type SortKey = 'month' | 'client' | 'amount' | 'balance' | 'status' | 'date' | 'readyForBilling'
 type View = 'active' | 'outstanding' | 'ready' | 'invoiced' | 'paid' | 'bad-debt' | 'charts' | 'allocations' | 'import-upwork' | 'import-stripe'
 
-const DELIVERY_OPTIONS = ['FM','FM Update','PD','BP','Advisory','Bookkeeping','Fractional CFO']
+const DELIVERY_OPTIONS = ['FM','FM Update','PD','BP','Advisory','Bookkeeping','Fractional CFO','Custom Tool Building']
 
 const MONTH_ORDER = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 const MONTH_OPTIONS: string[] = []
