@@ -50,7 +50,7 @@ const DELIVERY_COLORS: Record<string, string> = {
   'BP':                   '#E0509A',
   'Advisory':             '#F2994A',
   'Fractional CFO':       '#E5C13A',
-  'Custom Tool Building': '#9BD13F',
+  'Custom Tool': '#9BD13F',
   'Other':                '#888780',
 }
 const FALLBACK_COLORS = ['#5BD1E8', '#E5484D', '#B8B5AA']
@@ -176,7 +176,7 @@ export function ChartsView({ projects }: { projects: Project[] }) {
   }))
 
   // 2026 bookings by delivery type — stacked bar per month
-  const KNOWN_DELIVERIES = ['FM', 'FM Update', 'Advisory', 'Pitch Deck', 'BP', 'Fractional CFO', 'Custom Tool Building']
+  const KNOWN_DELIVERIES = ['FM', 'FM Update', 'Advisory', 'Pitch Deck', 'BP', 'Fractional CFO', 'Custom Tool']
   // Delivery type allows picking more than one (e.g. "Advisory, PD"), stored as a comma-separated
   // string — split it out so each selected type is recognized on its own instead of the whole
   // string falling through to "Other" because it doesn't exactly match a single known value.
