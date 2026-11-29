@@ -44,14 +44,16 @@ function extractYear(m: string): string {
 }
 
 const DELIVERY_COLORS: Record<string, string> = {
-  'FM':         '#1D9E75',
-  'FM Update':  '#378ADD',
-  'Advisory':   '#D85A30',
-  'Pitch Deck': '#534AB7',
-  'BP':         '#D4537E',
-  'Other':      '#888780',
+  'FM':                   '#1D9E75',
+  'FM Update':            '#378ADD',
+  'Pitch Deck':           '#8E6BE8',
+  'BP':                   '#E0509A',
+  'Advisory':             '#F2994A',
+  'Fractional CFO':       '#E5C13A',
+  'Custom Tool Building': '#9BD13F',
+  'Other':                '#888780',
 }
-const FALLBACK_COLORS = ['#1D9E75', '#378ADD', '#D85A30', '#534AB7', '#D4537E', '#888780', '#BA7517']
+const FALLBACK_COLORS = ['#5BD1E8', '#E5484D', '#B8B5AA']
 
 const tickFmt = (v: number) => v >= 1000 ? '$' + (v / 1000).toFixed(0) + 'k' : '$' + v
 
@@ -360,6 +362,8 @@ export function ChartsView({ projects }: { projects: Project[] }) {
                     dataKey={d}
                     stackId="a"
                     fill={DELIVERY_COLORS[d] || FALLBACK_COLORS[i % FALLBACK_COLORS.length]}
+                    stroke="var(--bg)"
+                    strokeWidth={1}
                     radius={i === deliveries.length - 1 ? [3, 3, 0, 0] : undefined}
                     background={{ fill: 'transparent' }}
                   />
