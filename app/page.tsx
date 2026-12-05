@@ -9,11 +9,13 @@ import {
 import { AllocBar } from './components/AllocBar'
 import { ChartsView } from './components/ChartsView'
 import { AllocationsView } from './components/AllocationsView'
+import { CollectView } from './components/CollectView'
+import { pendingInvoiceLines } from './lib/collect'
 import { ImportUpworkView } from './components/ImportUpworkView'
 import { ImportStripeView } from './components/ImportStripeView'
 
 type SortKey = 'month' | 'client' | 'amount' | 'balance' | 'status' | 'date' | 'readyForBilling'
-type View = 'active' | 'outstanding' | 'ready' | 'invoiced' | 'paid' | 'bad-debt' | 'charts' | 'allocations' | 'import-upwork' | 'import-stripe'
+type View = 'active' | 'outstanding' | 'ready' | 'invoiced' | 'collect' | 'paid' | 'bad-debt' | 'charts' | 'allocations' | 'import-upwork' | 'import-stripe'
 
 const DELIVERY_OPTIONS = ['FM','FM Update','PD','BP','Advisory','Bookkeeping','Fractional CFO','Custom Tool']
 
@@ -396,6 +398,7 @@ export default function App() {
   const totalCollected = projects.reduce((s, p) => s + totalNetReceived(p), 0)
   const totalOutstanding = projects.reduce((s, p) => s + remainingBalance(p), 0)
   const readyCount = projects.filter(p => p.readyForBilling).length
+  const collectCount = useMemo(() => pendingInvoiceLines(projects).length, [projects])
   const invoicedCount = projects.filter(p => !!(p.invoicedAt && p.invoicedAt.length > 0) && paymentStatus(p) !== 'Fully paid').length
 
   // Delivery type allows picking more than one (e.g. "FM, Advisory") — stored as a single
@@ -527,9 +530,9 @@ export default function App() {
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); font-size: 13px; }
         .nav { background: #1a2744; border-bottom: none; position: sticky; top: 0; z-index: 20; }
         .nav-inner { max-width: 1400px; margin: 0 auto; padding: 0 1.25rem; display: flex; align-items: center; gap: 1.5rem; height: 48px; }
-        .nav-brand { font-size: 14px; font-weight: 700; color: #1D9E75; letter-spacing: -0.01em; }
-        .nav-views { display: flex; gap: 2px; }
-        .nav-view { padding: 4px 12px; border-radius: var(--radius); font-size: 12px; border: none; background: transparent; color: rgba(255,255,255,0.55); cursor: pointer; font-family: inherit; transition: all 0.15s; }
+        .nav-brand { white-space: nowrap; font-size: 14px; font-weight: 700; color: #1D9E75; letter-spacing: -0.01em; }
+        .nav-views { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+        .nav-view { white-space: nowrap; padding: 4px 12px; border-radius: var(--radius); font-size: 12px; border: none; background: transparent; color: rgba(255,255,255,0.55); cursor: pointer; font-family: inherit; transition: all 0.15s; }
         .nav-view:hover { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.9); }
         .nav-view.active { background: rgba(29,158,117,0.2); color: #fff; font-weight: 500; box-shadow: inset 0 -2px 0 #1D9E75; }
         .nav-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
@@ -634,8 +637,8 @@ export default function App() {
         <div className="nav-inner">
           <span className="nav-brand">Numberly Billing</span>
           <div className="nav-views">
-            {([['charts','KPIs'],['active','Active'],['ready','Ready to bill'],['outstanding','Outstanding'],['invoiced','Invoiced'],['paid','Paid'],['allocations','Allocations']] as [View,string][]).map(([v,l]) => (
-              <button key={v} className={`nav-view ${view===v?'active':''}`} onClick={() => setView(v)}>{l}{v==='ready'&&readyCount>0?` (${readyCount})`:''}{v==='invoiced'&&invoicedCount>0?` (${invoicedCount})`:''}</button>
+            {([['charts','KPIs'],['active','Active'],['ready','Ready to bill'],['outstanding','Outstanding'],['invoiced','Invoiced'],['collect','To collect'],['paid','Paid'],['allocations','Allocations']] as [View,string][]).map(([v,l]) => (
+              <button key={v} className={`nav-view ${view===v?'active':''}`} onClick={() => setView(v)}>{l}{v==='ready'&&readyCount>0?` (${readyCount})`:''}{v==='invoiced'&&invoicedCount>0?` (${invoicedCount})`:''}{v==='collect'&&collectCount>0?` (${collectCount})`:''}</button>
             ))}
           </div>
           <div className="nav-actions">
@@ -678,7 +681,7 @@ export default function App() {
           </div>
         )}
 
-        {view !== 'charts' && view !== 'allocations' && view !== 'import-upwork' && view !== 'import-stripe' && (
+        {view !== 'charts' && view !== 'allocations' && view !== 'collect' && view !== 'import-upwork' && view !== 'import-stripe' && (
         <div className="toolbar">
           <input type="text" placeholder="Search client, contact, month, description..." value={search} onChange={e => setSearch(e.target.value)} />
           <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
@@ -705,6 +708,7 @@ export default function App() {
         )}
 
         {view === 'charts' ? <ChartsView projects={projects} /> :
+         view === 'collect' ? <CollectView projects={projects} onOpen={openDetail} /> :
          view === 'allocations' ? <AllocationsView projects={projects} /> :
          view === 'import-upwork' ? <ImportUpworkView projects={projects} setProjects={setProjects} /> :
          view === 'import-stripe' ? <ImportStripeView projects={projects} setProjects={setProjects} /> :
