@@ -15,7 +15,7 @@ import { ImportUpworkView } from './components/ImportUpworkView'
 import { ImportStripeView } from './components/ImportStripeView'
 
 type SortKey = 'month' | 'client' | 'amount' | 'balance' | 'status' | 'date' | 'readyForBilling'
-type View = 'active' | 'outstanding' | 'ready' | 'invoiced' | 'collect' | 'paid' | 'bad-debt' | 'charts' | 'allocations' | 'import-upwork' | 'import-stripe'
+type View = 'active' | 'ready' | 'invoiced' | 'collect' | 'paid' | 'bad-debt' | 'charts' | 'allocations' | 'import-upwork' | 'import-stripe'
 
 const DELIVERY_OPTIONS = ['FM','FM Update','PD','BP','Advisory','Bookkeeping','Fractional CFO','Custom Tool']
 
@@ -343,7 +343,6 @@ export default function App() {
     // hiding Fully Paid) should never silently hide something you're actively searching for.
     const matchView = !!s ? true :
       view === 'active' ? ps !== 'Fully Paid' && !p.badDebt && !p.done :
-      view === 'outstanding' ? (remainingBalance(p) > 0 && !p.badDebt) :
       view === 'ready' ? p.readyForBilling :
       view === 'invoiced' ? (!!(p.invoicedAt && p.invoicedAt.length > 0) && ps !== 'Fully Paid') :
       view === 'paid' ? ps === 'Fully Paid' :
@@ -366,15 +365,6 @@ export default function App() {
       else if (sortKey === 'readyForBilling') { av = a.readyForBilling ? 1 : 0; bv = b.readyForBilling ? 1 : 0 }
       if (av < bv) return sortDir === 'asc' ? -1 : 1
       if (av > bv) return sortDir === 'asc' ? 1 : -1
-      // Outstanding, sorted by month: within a month, group by Sold by (blank last), then client A-Z.
-      if (view === 'outstanding' && sortKey === 'month') {
-        const sold = (p: Project) => (p.soldBy || '').trim().toUpperCase() || '\uffff'
-        const bySold = sold(a).localeCompare(sold(b))
-        if (bySold !== 0) return bySold
-        const client = (p: Project) => (p.startup || '').split('\n')[0].trim()
-        const byClient = client(a).localeCompare(client(b), undefined, { sensitivity: 'base' })
-        if (byClient !== 0) return byClient
-      }
       // Tiebreaker: month desc, then date desc
       const mDiff = monthToNum(b.month) - monthToNum(a.month)
       if (mDiff !== 0) return mDiff
@@ -383,7 +373,7 @@ export default function App() {
       return 0
     })
     return result
-  }, [filtered, view, sortKey, sortDir])
+  }, [filtered, sortKey, sortDir])
 
   function toggleSort(k: SortKey) {
     if (sortKey === k) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
@@ -646,7 +636,7 @@ export default function App() {
         <div className="nav-inner">
           <span className="nav-brand">Numberly Billing</span>
           <div className="nav-views">
-            {([['charts','KPIs'],['active','Active'],['ready','Ready to bill'],['outstanding','Outstanding'],['invoiced','Invoiced'],['collect','To collect'],['paid','Paid'],['allocations','Allocations']] as [View,string][]).map(([v,l]) => (
+            {([['charts','KPIs'],['active','Active'],['ready','Ready to bill'],['invoiced','Invoiced'],['collect','To collect'],['paid','Paid'],['allocations','Allocations']] as [View,string][]).map(([v,l]) => (
               <button key={v} className={`nav-view ${view===v?'active':''}`} onClick={() => setView(v)}>{l}{v==='ready'&&readyCount>0?` (${readyCount})`:''}{v==='invoiced'&&invoicedCount>0?` (${invoicedCount})`:''}{v==='collect'&&collectCount>0?` (${collectCount})`:''}</button>
             ))}
           </div>

@@ -22,6 +22,11 @@ function clientName(p: Project) {
   return (p.startup || '').split('\n')[0].trim() || 'Untitled'
 }
 
+// Blank "Sold by" sorts last.
+function soldByKey(p: Project) {
+  return (p.soldBy || '').trim().toUpperCase() || '\uffff'
+}
+
 function ageBadge(days: number | null) {
   if (days === null) return <span className="badge badge-notbilled">?</span>
   const cls = days > 30 ? 'badge-unpaid' : days > 14 ? 'badge-partial' : 'badge-invoiced'
@@ -32,8 +37,9 @@ export function CollectView({ projects, onOpen }: { projects: Project[]; onOpen:
   const lines = useMemo(() => pendingInvoiceLines(projects), [projects])
   const uninvoiced = useMemo(
     () => notYetInvoiced(projects).sort((a, b) =>
-      Number(b.project.readyForBilling) - Number(a.project.readyForBilling) ||
-      monthToNum(a.project.month) - monthToNum(b.project.month)),
+      monthToNum(b.project.month) - monthToNum(a.project.month) ||
+      soldByKey(a.project).localeCompare(soldByKey(b.project)) ||
+      clientName(a.project).localeCompare(clientName(b.project), undefined, { sensitivity: 'base' })),
     [projects],
   )
 
@@ -96,7 +102,7 @@ export function CollectView({ projects, onOpen }: { projects: Project[]; onOpen:
       </div>
 
       <div>
-        <div style={sectionLabel}>Booked, not yet invoiced</div>
+        <div style={sectionLabel}>Booked, not yet invoiced (newest month first, then Sold by, then client)</div>
         {uninvoiced.length === 0
           ? <p style={{ fontSize: 12, color: 'var(--text3)' }}>Everything booked has been invoiced.</p>
           : (
@@ -106,6 +112,7 @@ export function CollectView({ projects, onOpen }: { projects: Project[]; onOpen:
                   <tr>
                     <th>Client</th>
                     <th>Month</th>
+                    <th>Sold by</th>
                     <th>Contact</th>
                     <th>Billing thru</th>
                     <th>Status</th>
@@ -118,6 +125,7 @@ export function CollectView({ projects, onOpen }: { projects: Project[]; onOpen:
                     <tr key={r.project.id}>
                       <td style={{ fontWeight: 600 }}>{clientName(r.project)}</td>
                       <td>{r.project.month}</td>
+                      <td>{r.project.soldBy || '—'}</td>
                       <td>{r.project.contact || '—'}</td>
                       <td>{r.project.billingThru || '—'}</td>
                       <td>
