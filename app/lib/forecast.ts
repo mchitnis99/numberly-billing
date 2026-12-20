@@ -18,7 +18,8 @@ export const STREAMS: { key: StreamKey; label: string; deliveries: string[]; col
 
 // Every month takes the average unless it has an override (null = use the average).
 export type Overrides = (number | null)[]
-export type StreamPlan = { avgCount: number; avgPrice: number; countOverrides: Overrides; priceOverrides: Overrides }
+// Deals can be overridden per month; the price is a single average for the whole year.
+export type StreamPlan = { avgCount: number; avgPrice: number; countOverrides: Overrides }
 // `pctOfRevenue` lines treat `avg` as a percentage of that month's total revenue instead of dollars.
 export type ExpenseLine = { id: string; name: string; avg: number; overrides: Overrides; pctOfRevenue?: boolean }
 export type ForecastData = { streams: Record<StreamKey, StreamPlan>; expenses: ExpenseLine[] }
@@ -28,8 +29,7 @@ export const sum = (a: number[]) => a.reduce((s, x) => s + x, 0)
 export const noOverrides = (): Overrides => Array(12).fill(null)
 export const effective = (avg: number, overrides: Overrides) => overrides.map(o => o ?? avg)
 export const streamCounts = (p: StreamPlan) => effective(p.avgCount, p.countOverrides)
-export const streamPrices = (p: StreamPlan) => effective(p.avgPrice, p.priceOverrides)
-export const streamRevenue = (p: StreamPlan) => streamCounts(p).map((c, i) => c * streamPrices(p)[i])
+export const streamRevenue = (p: StreamPlan) => streamCounts(p).map(c => c * p.avgPrice)
 export const expenseAmounts = (e: ExpenseLine, revenue: number[]) =>
   e.pctOfRevenue ? revenue.map(r => (r * e.avg) / 100) : effective(e.avg, e.overrides)
 
@@ -75,7 +75,6 @@ export function defaultStreams(projects: Project[]): Record<StreamKey, StreamPla
       avgCount: Math.round((deals / 6) * 10) / 10,
       avgPrice: deals > 0 ? Math.round(sum(a.revenue.slice(6)) / deals) : 0,
       countOverrides: noOverrides(),
-      priceOverrides: noOverrides(),
     }
   }
   return out
@@ -104,10 +103,10 @@ export function normalizeForecast(raw: RawForecast | null, projects: Project[]):
   for (const s of STREAMS) {
     const r = raw?.streams?.[s.key]
     if (r && typeof r.avgCount === 'number' && typeof r.avgPrice === 'number') {
-      streams[s.key] = { avgCount: r.avgCount, avgPrice: r.avgPrice, countOverrides: pad(r.countOverrides), priceOverrides: pad(r.priceOverrides) }
+      streams[s.key] = { avgCount: r.avgCount, avgPrice: r.avgPrice, countOverrides: pad(r.countOverrides) }
     } else if (r && Array.isArray(r.count) && Array.isArray(r.price)) {
-      const c = fromMonthly(r.count), pr = fromMonthly(r.price)
-      streams[s.key] = { avgCount: c.avg, avgPrice: pr.avg, countOverrides: c.overrides, priceOverrides: pr.overrides }
+      const c = fromMonthly(r.count)
+      streams[s.key] = { avgCount: c.avg, avgPrice: mode(r.price), countOverrides: c.overrides }
     } else {
       streams[s.key] = defaults[s.key]
     }

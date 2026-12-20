@@ -5,7 +5,7 @@ import { Project, fmt } from '../lib/data'
 import {
   FORECAST_YEAR, MONTHS, STREAMS, FORECAST_SETUP_SQL,
   ForecastData, ExpenseLine, StreamKey, StreamPlan, Overrides, RawForecast,
-  sum, noOverrides, streamCounts, streamPrices, streamRevenue, expenseAmounts, streamActuals,
+  sum, noOverrides, streamCounts, streamRevenue, expenseAmounts, streamActuals,
   normalizeForecast, defaultStreams, loadForecast, saveForecast,
 } from '../lib/forecast'
 
@@ -92,8 +92,15 @@ function InputRow({ label, labelNode, avg, overrides, width, onAvg, onOverride, 
   )
 }
 
-function SectionRow({ title }: { title: string }) {
-  return <tr><td colSpan={COLS} style={{ ...sectionLabel, paddingTop: 22, borderBottom: rule }}>{title}</td></tr>
+function SectionRow({ title, avgLabel }: { title: string; avgLabel: string }) {
+  const cell: React.CSSProperties = { paddingTop: 22, borderBottom: rule }
+  return (
+    <tr>
+      <td style={{ ...sectionLabel, ...cell }}>{title}</td>
+      <td style={{ ...sectionLabel, ...cell, ...num }}>{avgLabel}</td>
+      <td colSpan={COLS - 2} style={cell}></td>
+    </tr>
+  )
 }
 
 export function ForecastView({ projects }: { projects: Project[] }) {
@@ -238,7 +245,7 @@ export function ForecastView({ projects }: { projects: Project[] }) {
           </thead>
 
           <tbody>
-            <SectionRow title="Deals (#)" />
+            <SectionRow title="Deals (#)" avgLabel="Avg #" />
             {STREAMS.map((s, si) => {
               const plan = data.streams[s.key]
               return (
@@ -250,7 +257,10 @@ export function ForecastView({ projects }: { projects: Project[] }) {
                   onOverride={(m, n) => patchStream(s.key, { countOverrides: withOverride(plan.countOverrides, m, n, plan.avgCount) })}
                   onReset={() => patchStream(s.key, { countOverrides: noOverrides() })}
                   total={round1(sum(counts[si]))}
-                  reference={sum(actual2026[s.key].count)}
+                  reference={(() => {
+                    const a = actual2026[s.key]
+                    return sum(a.count) > 0 ? `${sum(a.count)} @ ${fmt(sum(a.revenue) / sum(a.count))}` : '—'
+                  })()}
                 />
               )
             })}
@@ -263,32 +273,16 @@ export function ForecastView({ projects }: { projects: Project[] }) {
               <td style={{ borderTop: rule }}></td>
             </tr>
 
-            <SectionRow title="Average price ($)" />
-            {STREAMS.map((s, si) => {
-              const plan = data.streams[s.key]
-              const deals = sum(counts[si])
-              const a = actual2026[s.key]
-              return (
-                <InputRow
-                  key={s.key}
-                  labelNode={<span style={{ fontWeight: 600 }}>{dot(s.color)}{s.label}</span>}
-                  avg={plan.avgPrice} overrides={plan.priceOverrides} width={62}
-                  onAvg={n => patchStream(s.key, { avgPrice: n })}
-                  onOverride={(m, n) => patchStream(s.key, { priceOverrides: withOverride(plan.priceOverrides, m, n, plan.avgPrice) })}
-                  onReset={() => patchStream(s.key, { priceOverrides: noOverrides() })}
-                  total={deals > 0 ? fmt(sum(revs[si]) / deals) : '—'}
-                  reference={sum(a.count) > 0 ? fmt(sum(a.revenue) / sum(a.count)) : '—'}
-                />
-              )
-            })}
           </tbody>
 
           <tbody>
-            <SectionRow title="Revenue ($)" />
+            <SectionRow title="Revenue ($) = deals × avg price" avgLabel="Avg price" />
             {STREAMS.map((s, si) => (
               <tr key={s.key}>
                 <td style={{ padding: '3px 3px', fontWeight: 600, whiteSpace: 'nowrap' }}>{dot(s.color)}{s.label}</td>
-                <td></td>
+                <td style={{ padding: '3px 3px', ...num }}>
+                  <NumInput value={data.streams[s.key].avgPrice} width={70} kind="avg" onChange={n => patchStream(s.key, { avgPrice: n ?? 0 })} />
+                </td>
                 {revs[si].map((v, i) => <td key={i} className="amt" style={num}>{fmt(v)}</td>)}
                 <td className="amt" style={{ ...num, fontWeight: 600 }}>{fmt(sum(revs[si]))}</td>
                 <td style={{ ...num, ...muted }}>{fmt(sum(actual2026[s.key].revenue))}</td>
@@ -312,7 +306,7 @@ export function ForecastView({ projects }: { projects: Project[] }) {
           </tbody>
 
           <tbody>
-            <SectionRow title="Expenses ($)" />
+            <SectionRow title="Expenses ($)" avgLabel="Avg / mo" />
             {data.expenses.map(e => {
               const nameInput = (
                 <input
@@ -387,7 +381,7 @@ export function ForecastView({ projects }: { projects: Project[] }) {
 
       <p style={{ ...muted, margin: 0 }}>
         Set the <b>Avg</b> and every month follows it. Type in a month to override just that month (it turns amber); clear the cell, or use Reset, to go back to the average.
-        Revenue is booked, the same as the KPIs. Starting values are each service’s Jul–Dec {prior} run-rate; the {prior} column shows full-year totals for comparison.
+        Revenue = deals × avg price and is booked, the same as the KPIs. Starting values are each service’s Jul–Dec {prior} run-rate; the {prior} column shows full-year deals @ average price, and revenue.
       </p>
     </div>
   )
