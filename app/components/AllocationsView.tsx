@@ -33,6 +33,7 @@ function normalizeMonth(m: string): string {
 }
 
 const JUL_2026 = 2026 * 100 + 6
+const Q1_2027_END = 2027 * 100 + 2  // always show through Mar 2027
 
 // Members paid a fixed monthly amount rather than purely a % of revenue. Their ledger starts at `fromNum`
 // (earlier months were hourly, so they aren't tracked) and shows whether the allocated share each month
@@ -68,8 +69,8 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
   const allMonths = useMemo((): string[] => {
     const now = new Date()
     const curNum = now.getFullYear() * 100 + now.getMonth()
-    // Show at least through Dec 2026 so the table is never empty
-    const maxNum = Math.max(curNum, 2026 * 100 + 11)
+    // Show at least through Mar 2027 (Q1) so the table is never empty
+    const maxNum = Math.max(curNum, Q1_2027_END)
     const result: string[] = []
     let yr = 2026, mon = 6  // Jul 2026
     while (yr * 100 + mon <= maxNum) {
@@ -88,7 +89,7 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
     if (flat) {
       const latest = projects.reduce((m, p) => { const { fullYr } = parseYearAndMon(p.month); return fullYr > 0 ? Math.max(m, monthToNum(p.month)) : m }, 0)
       const now = new Date()
-      const maxNum = Math.max(flat.fromNum, latest, now.getFullYear() * 100 + now.getMonth())
+      const maxNum = Math.max(flat.fromNum, Q1_2027_END, latest, now.getFullYear() * 100 + now.getMonth())
       months = []
       for (let n = flat.fromNum; n <= maxNum; n = (n % 100 === 11) ? n + 89 : n + 1) {
         months.push(MONTH_ORDER[n % 100] + ' ' + Math.floor(n / 100))
