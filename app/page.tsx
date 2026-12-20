@@ -16,7 +16,7 @@ import { ImportUpworkView } from './components/ImportUpworkView'
 import { ImportStripeView } from './components/ImportStripeView'
 
 type SortKey = 'month' | 'client' | 'amount' | 'balance' | 'status' | 'date' | 'readyForBilling'
-type View = 'active' | 'invoiced' | 'collect' | 'forecast' | 'paid' | 'bad-debt' | 'charts' | 'allocations' | 'import-upwork' | 'import-stripe'
+type View = 'active' | 'collect' | 'forecast' | 'paid' | 'bad-debt' | 'charts' | 'allocations' | 'import-upwork' | 'import-stripe'
 
 const DELIVERY_OPTIONS = ['FM','FM Update','PD','BP','Advisory','Bookkeeping','Fractional CFO','Custom Tool']
 
@@ -344,7 +344,6 @@ export default function App() {
     // hiding Fully Paid) should never silently hide something you're actively searching for.
     const matchView = !!s ? true :
       view === 'active' ? ps !== 'Fully Paid' && !p.badDebt && !p.done :
-      view === 'invoiced' ? (!!(p.invoicedAt && p.invoicedAt.length > 0) && ps !== 'Fully Paid') :
       view === 'paid' ? ps === 'Fully Paid' :
       view === 'bad-debt' ? p.badDebt : true
     const matchStatus = !statusFilter || ps === statusFilter
@@ -398,7 +397,6 @@ export default function App() {
   const totalOutstanding = projects.reduce((s, p) => s + remainingBalance(p), 0)
   const readyCount = projects.filter(p => p.readyForBilling).length
   const collectCount = useMemo(() => pendingInvoiceLines(projects).length, [projects])
-  const invoicedCount = projects.filter(p => !!(p.invoicedAt && p.invoicedAt.length > 0) && paymentStatus(p) !== 'Fully paid').length
 
   // Delivery type allows picking more than one (e.g. "FM, Advisory") — stored as a single
   // comma-separated string rather than changing the field to an array, so no data migration is
@@ -636,8 +634,8 @@ export default function App() {
         <div className="nav-inner">
           <span className="nav-brand">Numberly Billing</span>
           <div className="nav-views">
-            {([['charts','KPIs'],['active','Active'],['invoiced','Invoiced'],['collect','To collect'],['paid','Paid'],['allocations','Allocations'],['forecast','Forecast']] as [View,string][]).map(([v,l]) => (
-              <button key={v} className={`nav-view ${view===v?'active':''}`} onClick={() => setView(v)}>{l}{v==='invoiced'&&invoicedCount>0?` (${invoicedCount})`:''}{v==='collect'&&collectCount>0?` (${collectCount})`:''}</button>
+            {([['charts','KPIs'],['active','Active'],['collect','To collect'],['paid','Paid'],['allocations','Allocations'],['forecast','Forecast']] as [View,string][]).map(([v,l]) => (
+              <button key={v} className={`nav-view ${view===v?'active':''}`} onClick={() => setView(v)}>{l}{v==='collect'&&collectCount>0?` (${collectCount})`:''}</button>
             ))}
           </div>
           <div className="nav-actions">
@@ -796,9 +794,6 @@ export default function App() {
             </tbody>
           </table>
         </div>
-        {view === 'invoiced' && (
-          <p style={{ fontSize: 11, color: 'var(--text3)', marginTop: 8 }}>Projects move to Paid once payment is received.</p>
-        )}
         </>)}
       </div>
 
