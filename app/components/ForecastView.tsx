@@ -166,7 +166,7 @@ export function ForecastView({ projects }: { projects: Project[] }) {
   const revs = STREAMS.map(s => streamRevenue(data.streams[s.key]))
   const totalDeals = MONTHS.map((_, i) => counts.reduce((t, c) => t + c[i], 0))
   const totalRev = MONTHS.map((_, i) => revs.reduce((t, r) => t + r[i], 0))
-  const totalExp = MONTHS.map((_, i) => data.expenses.reduce((t, e) => t + expenseAmounts(e)[i], 0))
+  const totalExp = MONTHS.map((_, i) => data.expenses.reduce((t, e) => t + expenseAmounts(e, totalRev)[i], 0))
   const net = totalRev.map((r, i) => r - totalExp[i])
   const actual2026Rev = MONTHS.map((_, i) => STREAMS.reduce((t, s) => t + actual2026[s.key].revenue[i], 0))
 
@@ -313,26 +313,49 @@ export function ForecastView({ projects }: { projects: Project[] }) {
 
           <tbody>
             <SectionRow title="Expenses ($)" />
-            {data.expenses.map(e => (
-              <InputRow
-                key={e.id}
-                labelNode={
-                  <input
-                    type="text"
-                    value={e.name}
-                    placeholder="Expense name"
-                    style={{ ...inputStyle, textAlign: 'left', width: 200 }}
-                    onChange={ev => patchExpense(e.id, x => ({ ...x, name: ev.target.value }))}
-                  />
-                }
-                avg={e.avg} overrides={e.overrides} width={62}
-                onAvg={n => patchExpense(e.id, x => ({ ...x, avg: n }))}
-                onOverride={(m, n) => patchExpense(e.id, x => ({ ...x, overrides: withOverride(x.overrides, m, n, x.avg) }))}
-                onReset={() => patchExpense(e.id, x => ({ ...x, overrides: noOverrides() }))}
-                total={fmt(sum(expenseAmounts(e)))}
-                actions={<button className="btn" style={{ fontSize: 10, padding: '2px 6px' }} title="Remove this line" onClick={() => edit(d => ({ ...d, expenses: d.expenses.filter(x => x.id !== e.id) }))}>✕</button>}
-              />
-            ))}
+            {data.expenses.map(e => {
+              const nameInput = (
+                <input
+                  type="text"
+                  value={e.name}
+                  placeholder="Expense name"
+                  style={{ ...inputStyle, textAlign: 'left', width: 230 }}
+                  onChange={ev => patchExpense(e.id, x => ({ ...x, name: ev.target.value }))}
+                />
+              )
+              const remove = (
+                <button className="btn" style={{ fontSize: 10, padding: '2px 6px' }} title="Remove this line" onClick={() => edit(d => ({ ...d, expenses: d.expenses.filter(x => x.id !== e.id) }))}>✕</button>
+              )
+              if (e.pctOfRevenue) {
+                // Each month is the percentage of that month's revenue, so there's nothing to override per month.
+                const amounts = expenseAmounts(e, totalRev)
+                return (
+                  <tr key={e.id}>
+                    <td style={{ padding: '3px 3px', whiteSpace: 'nowrap' }}>{nameInput}</td>
+                    <td style={{ padding: '3px 3px', ...num, whiteSpace: 'nowrap' }}>
+                      <NumInput value={e.avg} width={50} kind="avg" onChange={n => patchExpense(e.id, x => ({ ...x, avg: n ?? 0 }))} />
+                      <span style={{ ...muted, marginLeft: 3 }}>%</span>
+                    </td>
+                    {amounts.map((v, i) => <td key={i} className="amt" style={{ ...num, color: 'var(--text3)' }}>{fmt(v)}</td>)}
+                    <td className="amt" style={num}>{fmt(sum(amounts))}</td>
+                    <td></td>
+                    <td>{remove}</td>
+                  </tr>
+                )
+              }
+              return (
+                <InputRow
+                  key={e.id}
+                  labelNode={nameInput}
+                  avg={e.avg} overrides={e.overrides} width={62}
+                  onAvg={n => patchExpense(e.id, x => ({ ...x, avg: n }))}
+                  onOverride={(m, n) => patchExpense(e.id, x => ({ ...x, overrides: withOverride(x.overrides, m, n, x.avg) }))}
+                  onReset={() => patchExpense(e.id, x => ({ ...x, overrides: noOverrides() }))}
+                  total={fmt(sum(expenseAmounts(e, totalRev)))}
+                  actions={remove}
+                />
+              )
+            })}
             {data.expenses.length === 0 && (
               <tr><td colSpan={COLS} style={muted}>No expense lines yet.</td></tr>
             )}

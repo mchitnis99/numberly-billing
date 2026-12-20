@@ -19,7 +19,8 @@ export const STREAMS: { key: StreamKey; label: string; deliveries: string[]; col
 // Every month takes the average unless it has an override (null = use the average).
 export type Overrides = (number | null)[]
 export type StreamPlan = { avgCount: number; avgPrice: number; countOverrides: Overrides; priceOverrides: Overrides }
-export type ExpenseLine = { id: string; name: string; avg: number; overrides: Overrides }
+// `pctOfRevenue` lines treat `avg` as a percentage of that month's total revenue instead of dollars.
+export type ExpenseLine = { id: string; name: string; avg: number; overrides: Overrides; pctOfRevenue?: boolean }
 export type ForecastData = { streams: Record<StreamKey, StreamPlan>; expenses: ExpenseLine[] }
 export type StreamActuals = Record<StreamKey, { count: number[]; revenue: number[] }>
 
@@ -29,7 +30,8 @@ export const effective = (avg: number, overrides: Overrides) => overrides.map(o 
 export const streamCounts = (p: StreamPlan) => effective(p.avgCount, p.countOverrides)
 export const streamPrices = (p: StreamPlan) => effective(p.avgPrice, p.priceOverrides)
 export const streamRevenue = (p: StreamPlan) => streamCounts(p).map((c, i) => c * streamPrices(p)[i])
-export const expenseAmounts = (e: ExpenseLine) => effective(e.avg, e.overrides)
+export const expenseAmounts = (e: ExpenseLine, revenue: number[]) =>
+  e.pctOfRevenue ? revenue.map(r => (r * e.avg) / 100) : effective(e.avg, e.overrides)
 
 function parseMonth(m: string): { mon: number; year: number } | null {
   const match = (m || '').replace(/,/g, '').trim().match(/^([A-Za-z]{3})[A-Za-z]*[\s-](\d{2,4})$/)
@@ -113,7 +115,7 @@ export function normalizeForecast(raw: RawForecast | null, projects: Project[]):
   const expenses = (raw?.expenses ?? []).map((e): ExpenseLine => {
     const id = e.id || Date.now().toString(36)
     const name = e.name || ''
-    if (typeof e.avg === 'number') return { id, name, avg: e.avg, overrides: pad(e.overrides) }
+    if (typeof e.avg === 'number') return { id, name, avg: e.avg, overrides: pad(e.overrides), ...(e.pctOfRevenue ? { pctOfRevenue: true } : {}) }
     const m = fromMonthly(e.amounts ?? [])
     return { id, name, avg: m.avg, overrides: m.overrides }
   })
