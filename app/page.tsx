@@ -10,12 +10,13 @@ import { AllocBar } from './components/AllocBar'
 import { ChartsView } from './components/ChartsView'
 import { AllocationsView } from './components/AllocationsView'
 import { CollectView } from './components/CollectView'
+import { ForecastView } from './components/ForecastView'
 import { pendingInvoiceLines } from './lib/collect'
 import { ImportUpworkView } from './components/ImportUpworkView'
 import { ImportStripeView } from './components/ImportStripeView'
 
 type SortKey = 'month' | 'client' | 'amount' | 'balance' | 'status' | 'date' | 'readyForBilling'
-type View = 'active' | 'ready' | 'invoiced' | 'collect' | 'paid' | 'bad-debt' | 'charts' | 'allocations' | 'import-upwork' | 'import-stripe'
+type View = 'active' | 'ready' | 'invoiced' | 'collect' | 'forecast' | 'paid' | 'bad-debt' | 'charts' | 'allocations' | 'import-upwork' | 'import-stripe'
 
 const DELIVERY_OPTIONS = ['FM','FM Update','PD','BP','Advisory','Bookkeeping','Fractional CFO','Custom Tool']
 
@@ -636,7 +637,7 @@ export default function App() {
         <div className="nav-inner">
           <span className="nav-brand">Numberly Billing</span>
           <div className="nav-views">
-            {([['charts','KPIs'],['active','Active'],['ready','Ready to bill'],['invoiced','Invoiced'],['collect','To collect'],['paid','Paid'],['allocations','Allocations']] as [View,string][]).map(([v,l]) => (
+            {([['charts','KPIs'],['active','Active'],['ready','Ready to bill'],['invoiced','Invoiced'],['collect','To collect'],['paid','Paid'],['allocations','Allocations'],['forecast','Forecast']] as [View,string][]).map(([v,l]) => (
               <button key={v} className={`nav-view ${view===v?'active':''}`} onClick={() => setView(v)}>{l}{v==='ready'&&readyCount>0?` (${readyCount})`:''}{v==='invoiced'&&invoicedCount>0?` (${invoicedCount})`:''}{v==='collect'&&collectCount>0?` (${collectCount})`:''}</button>
             ))}
           </div>
@@ -680,7 +681,7 @@ export default function App() {
           </div>
         )}
 
-        {view !== 'charts' && view !== 'allocations' && view !== 'collect' && view !== 'import-upwork' && view !== 'import-stripe' && (
+        {view !== 'charts' && view !== 'allocations' && view !== 'collect' && view !== 'forecast' && view !== 'import-upwork' && view !== 'import-stripe' && (
         <div className="toolbar">
           <input type="text" placeholder="Search client, contact, month, description..." value={search} onChange={e => setSearch(e.target.value)} />
           <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
@@ -707,6 +708,7 @@ export default function App() {
         )}
 
         {view === 'charts' ? <ChartsView projects={projects} /> :
+         view === 'forecast' ? <ForecastView projects={projects} /> :
          view === 'collect' ? <CollectView projects={projects} onOpen={openDetail} /> :
          view === 'allocations' ? <AllocationsView projects={projects} /> :
          view === 'import-upwork' ? <ImportUpworkView projects={projects} setProjects={setProjects} /> :

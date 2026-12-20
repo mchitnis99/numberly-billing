@@ -44,3 +44,19 @@ create policy "Allow anon full access"
   to anon
   using (true)
   with check (true);
+
+-- Forecast tab: one row per forecast year holding the revenue drivers and expense lines.
+create table public.forecast_settings (
+  id text primary key,
+  data jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.forecast_settings enable row level security;
+
+create policy "Allow anon full access"
+  on public.forecast_settings
+  for all
+  to anon
+  using (true)
+  with check (true);
