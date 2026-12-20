@@ -34,10 +34,11 @@ function normalizeMonth(m: string): string {
 
 const JUL_2026 = 2026 * 100 + 6
 
-// Members paid a fixed monthly amount rather than purely a % of revenue. The ledger shows whether
-// their allocated share each month covers that amount, so the shortfall can be topped up on projects.
-const FLAT_PAY: Partial<Record<string, { monthly: number; fromNum: number; label: string }>> = {
-  A: { monthly: 2500, fromNum: 2026 * 100 + 9, label: 'Q4 2026 onward' },  // Oct 2026
+// Members paid a fixed monthly amount rather than purely a % of revenue. Their ledger starts at `fromNum`
+// (earlier months were hourly, so they aren't tracked) and shows whether the allocated share each month
+// covers that amount, so any shortfall can be topped up on projects.
+const FLAT_PAY: Partial<Record<string, { monthly: number; fromNum: number; label: string; openingLabel: string }>> = {
+  A: { monthly: 2500, fromNum: 2027 * 100 + 0, label: 'from Jan 2027', openingLabel: 'Dec 31 2026' },
 }
 
 type MemberKey = 'J' | 'M' | 'G' | 'A'
@@ -80,9 +81,21 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
 
   // Build running ledger rows for all members, starting from opening balance
   const memberData = useMemo(() => MEMBERS.map(({ key, name }) => {
+    // Flat-pay members start at their own month and run through the latest month that has projects.
+    let months = allMonths
+    const flat = FLAT_PAY[key]
+    if (flat) {
+      const latest = projects.reduce((m, p) => { const { fullYr } = parseYearAndMon(p.month); return fullYr > 0 ? Math.max(m, monthToNum(p.month)) : m }, 0)
+      const now = new Date()
+      const maxNum = Math.max(flat.fromNum, latest, now.getFullYear() * 100 + now.getMonth())
+      months = []
+      for (let n = flat.fromNum; n <= maxNum; n = (n % 100 === 11) ? n + 89 : n + 1) {
+        months.push(MONTH_ORDER[n % 100] + ' ' + Math.floor(n / 100))
+      }
+    }
     const openingBalance = payouts.find(p => p.member === key && p.month === 'Opening')?.amount || 0
     let running = openingBalance
-    const rows = allMonths.map(month => {
+    const rows = months.map(month => {
       const ps = projects.filter(p => normalizeMonth(p.month) === month)
       const sales = ps.filter(p => p.soldBy?.toUpperCase() === key).reduce((s, p) => s + p.amount, 0)
       const revShare = ps.reduce((s, p) => s + p.amount * (p.alloc[key] || 0) / 100, 0)
@@ -240,7 +253,7 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
                   padding: '8px 14px', borderBottom: '0.5px solid var(--border)',
                   background: 'var(--surface)',
                 }}>
-                  <span style={{ fontSize: 11, color: 'var(--text2)' }}>Opening Balance (as of Jun 30 2026):</span>
+                  <span style={{ fontSize: 11, color: 'var(--text2)' }}>Opening Balance (as of {FLAT_PAY[key]?.openingLabel ?? 'Jun 30 2026'}):</span>
                   {isEditOpening ? (
                     <input
                       autoFocus
