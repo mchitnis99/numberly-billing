@@ -37,8 +37,9 @@ const JUL_2026 = 2026 * 100 + 6
 // Members paid a fixed monthly amount rather than purely a % of revenue. Their ledger starts at `fromNum`
 // (earlier months were hourly, so they aren't tracked) and shows whether the allocated share each month
 // covers that amount, so any shortfall can be topped up on projects.
-const FLAT_PAY: Partial<Record<string, { monthly: number; fromNum: number; label: string; openingLabel: string }>> = {
-  A: { monthly: 2500, fromNum: 2027 * 100 + 0, label: 'from Jan 2027', openingLabel: 'Dec 31 2026' },
+// `soldBy` limits the allocation to projects sold by that person (his share comes only from their sales).
+const FLAT_PAY: Partial<Record<string, { monthly: number; fromNum: number; label: string; soldBy: string; soldByName: string }>> = {
+  A: { monthly: 2500, fromNum: 2027 * 100 + 0, label: 'from Jan 2027', soldBy: 'M', soldByName: 'Monica' },
 }
 
 type MemberKey = 'J' | 'M' | 'G' | 'A'
@@ -96,7 +97,7 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
     const openingBalance = payouts.find(p => p.member === key && p.month === 'Opening')?.amount || 0
     let running = openingBalance
     const rows = months.map(month => {
-      const ps = projects.filter(p => normalizeMonth(p.month) === month)
+      const ps = projects.filter(p => normalizeMonth(p.month) === month && (!flat || p.soldBy?.toUpperCase() === flat.soldBy))
       const sales = ps.filter(p => p.soldBy?.toUpperCase() === key).reduce((s, p) => s + p.amount, 0)
       const revShare = ps.reduce((s, p) => s + p.amount * (p.alloc[key] || 0) / 100, 0)
       const cashEarned = ps.reduce((s, p) => s + totalGrossReceived(p) * (p.alloc[key] || 0) / 100, 0)
@@ -172,6 +173,10 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
       {memberData.map(({ key, name, rows, openingBalance, totalSales, totalRevShare, totalCashEarned, totalPaidOut, currentBalance }) => {
         const isCollapsed = collapsed.has(key)
         const totalDevEarning = rows.reduce((s, r) => s + r.devEarning, 0)
+        const flatCfg = FLAT_PAY[key]
+        const flatRows = flatCfg ? rows.filter(r => monthToNum(r.month) >= flatCfg.fromNum) : []
+        const flatNeed = flatCfg ? flatCfg.monthly * flatRows.length : 0
+        const flatAlloc = flatRows.reduce((t, r) => t + r.revShare, 0)
         const isEditOpening = editState?.member === key && editState?.month === 'Opening' && editState?.field === 'payout'
         return (
           <div key={key} style={{ border: '0.5px solid var(--border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
@@ -185,10 +190,19 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: ALLOC_COLORS[key], textTransform: 'uppercase', letterSpacing: '0.06em' }}>{name}</span>
+                {flatCfg ? (
+                  <span style={{ fontSize: 11, color: 'var(--text2)' }}>
+                    {fmt(flatNeed)} needed &nbsp;·&nbsp; {fmt(flatAlloc)} allocated &nbsp;·&nbsp;{' '}
+                    <span style={{ color: flatAlloc < flatNeed ? 'var(--amber)' : 'var(--green)', fontWeight: 500 }}>
+                      {flatAlloc < flatNeed ? `${fmt(flatNeed - flatAlloc)} still to allocate` : 'covered'}
+                    </span>
+                  </span>
+                ) : (
                 <span style={{ fontSize: 11, color: 'var(--text2)' }}>
                   {fmt(totalSales)} Sales &nbsp;·&nbsp; {fmt(totalRevShare)} Rev Share &nbsp;·&nbsp; {fmt(totalCashEarned)} Cash Earned &nbsp;·&nbsp; {fmt(totalPaidOut)} Paid Out
                   &nbsp;·&nbsp; <span style={{ color: currentBalance > 0 ? 'var(--amber)' : 'var(--text3)', fontWeight: 500 }}>{fmt(currentBalance)} balance</span>
                 </span>
+                )}
               </div>
               <span style={{ fontSize: 10, color: 'var(--text3)' }}>{isCollapsed ? '▼' : '▲'}</span>
             </div>
@@ -207,14 +221,14 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
                   return (
                     <div style={{ padding: '10px 14px', borderBottom: '0.5px solid var(--border)', background: 'var(--surface)' }}>
                       <div style={{ fontSize: 11, color: 'var(--text2)', marginBottom: 6 }}>
-                        <b>Coverage of {fmt(cfg.monthly)}/mo flat pay</b> ({cfg.label}) — allocated share (Rev Share) vs. what he needs
+                        <b>Coverage of {fmt(cfg.monthly)}/mo flat pay</b> ({cfg.label}) — allocated share of {cfg.soldByName}'s sales vs. what he needs
                       </div>
                       <table style={{ borderCollapse: 'collapse', width: '100%', maxWidth: 760 }}>
                         <thead>
                           <tr>
                             <th style={{ ...th, textAlign: 'left' }}>Month</th>
                             <th style={th}>Needs</th><th style={th}>Allocated</th><th style={th}>Still to allocate</th>
-                            <th style={th}>Covered</th><th style={th}>Month's sales</th><th style={th}>% of sales to cover</th>
+                            <th style={th}>Covered</th><th style={th}>{cfg.soldByName}'s sales</th><th style={th}>% of sales to cover</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -247,13 +261,14 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
                   )
                 })()}
 
+                {!FLAT_PAY[key] && (<>
                 {/* Opening Balance row */}
                 <div style={{
                   display: 'flex', alignItems: 'center', gap: 12,
                   padding: '8px 14px', borderBottom: '0.5px solid var(--border)',
                   background: 'var(--surface)',
                 }}>
-                  <span style={{ fontSize: 11, color: 'var(--text2)' }}>Opening Balance (as of {FLAT_PAY[key]?.openingLabel ?? 'Jun 30 2026'}):</span>
+                  <span style={{ fontSize: 11, color: 'var(--text2)' }}>Opening Balance (as of Jun 30 2026):</span>
                   {isEditOpening ? (
                     <input
                       autoFocus
@@ -401,6 +416,7 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
                     </tbody>
                   </table>
                 </div>
+                </>)}
               </>
             )}
           </div>
