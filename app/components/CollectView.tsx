@@ -35,7 +35,7 @@ export function CollectView({ projects, onOpen }: { projects: Project[]; onOpen:
       </div>
 
       <div>
-        <div style={sectionLabel}>Invoiced, awaiting payment (oldest first) — a project moves to Paid once payment is received</div>
+        <div style={sectionLabel}>To collect — invoiced, awaiting payment (oldest first)</div>
         {lines.length === 0
           ? <p style={{ fontSize: 12, color: 'var(--text3)' }}>Nothing awaiting payment.</p>
           : (
@@ -44,9 +44,6 @@ export function CollectView({ projects, onOpen }: { projects: Project[]; onOpen:
                 <thead>
                   <tr>
                     <th>Client</th>
-                    <th>Month</th>
-                    <th>Delivery</th>
-                    <th>Sold by</th>
                     <th>Contact</th>
                     <th>Email</th>
                     <th>Invoiced</th>
@@ -60,9 +57,6 @@ export function CollectView({ projects, onOpen }: { projects: Project[]; onOpen:
                   {lines.map((l, i) => (
                     <tr key={`${l.project.id}-${i}`}>
                       <td style={{ fontWeight: 600 }}>{clientName(l.project)}</td>
-                      <td>{l.project.month}</td>
-                      <td>{l.project.delivery || '—'}</td>
-                      <td>{l.project.soldBy || '—'}</td>
                       <td>{l.project.contact || '—'}</td>
                       <td>{l.project.email ? <a href={`mailto:${l.project.email}`} style={{ color: 'var(--blue-text)' }}>{l.project.email}</a> : '—'}</td>
                       <td>{l.invoice.date}</td>
