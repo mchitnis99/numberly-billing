@@ -42,6 +42,8 @@ function NumInput({ value, onChange, width = 62 }: { value: number; onChange: (n
   )
 }
 
+const money = (n: number) => (n < 0 ? `-${fmt(-n)}` : fmt(n))
+
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 
 export function ForecastView({ projects }: { projects: Project[] }) {
@@ -168,7 +170,7 @@ export function ForecastView({ projects }: { projects: Project[] }) {
         <div className="metric"><div className="metric-label">{FORECAST_YEAR} revenue</div><div className="metric-value green">{fmt(yearRev)}</div></div>
         <div className="metric"><div className="metric-label">{FORECAST_YEAR - 1} booked (these streams)</div><div className="metric-value">{fmt(sum(actual2026Total))}</div></div>
         <div className="metric"><div className="metric-label">Expenses</div><div className="metric-value amber">{fmt(yearExp)}</div></div>
-        <div className="metric"><div className="metric-label">Net</div><div className="metric-value" style={{ color: yearNet < 0 ? 'var(--red)' : undefined }}>{fmt(yearNet)}</div></div>
+        <div className="metric"><div className="metric-label">Net</div><div className="metric-value" style={{ color: yearNet < 0 ? 'var(--red)' : undefined }}>{money(yearNet)}</div></div>
         <div className="metric"><div className="metric-label">Margin</div><div className="metric-value">{margin === null ? '—' : `${Math.round(margin)}%`}</div></div>
       </div>
 
@@ -271,8 +273,8 @@ export function ForecastView({ projects }: { projects: Project[] }) {
           <tfoot>
             <tr>
               <td style={{ fontWeight: 700 }}>Net (revenue − expenses)</td>
-              {net.map((v, i) => <td key={i} className="amt" style={{ ...num, fontWeight: 700, color: v < 0 ? 'var(--red)' : 'var(--green)' }}>{fmt(v)}</td>)}
-              <td className="amt" style={{ ...num, fontWeight: 700, color: yearNet < 0 ? 'var(--red)' : 'var(--green)' }}>{fmt(yearNet)}</td>
+              {net.map((v, i) => <td key={i} className="amt" style={{ ...num, fontWeight: 700, color: v < 0 ? 'var(--red)' : 'var(--green)' }}>{money(v)}</td>)}
+              <td className="amt" style={{ ...num, fontWeight: 700, color: yearNet < 0 ? 'var(--red)' : 'var(--green)' }}>{money(yearNet)}</td>
               <td></td>
             </tr>
           </tfoot>
