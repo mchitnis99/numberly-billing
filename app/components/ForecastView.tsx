@@ -173,15 +173,66 @@ export function ForecastView({ projects }: { projects: Project[] }) {
   const revs = STREAMS.map(s => streamRevenue(data.streams[s.key]))
   const totalDeals = MONTHS.map((_, i) => counts.reduce((t, c) => t + c[i], 0))
   const totalRev = MONTHS.map((_, i) => revs.reduce((t, r) => t + r[i], 0))
-  const totalExp = MONTHS.map((_, i) => data.expenses.reduce((t, e) => t + expenseAmounts(e, totalRev)[i], 0))
+  const cogsLines = data.expenses.filter(e => e.cogs)
+  const opLines = data.expenses.filter(e => !e.cogs)
+  const linesTotal = (lines: ExpenseLine[]) => MONTHS.map((_, i) => lines.reduce((t, e) => t + expenseAmounts(e, totalRev)[i], 0))
+  const totalCogs = linesTotal(cogsLines)
+  const totalOp = linesTotal(opLines)
+  const totalExp = totalCogs.map((c, i) => c + totalOp[i])
+  const grossMargin = totalRev.map((r, i) => r - totalCogs[i])
   const net = totalRev.map((r, i) => r - totalExp[i])
   const actual2026Rev = MONTHS.map((_, i) => STREAMS.reduce((t, s) => t + actual2026[s.key].revenue[i], 0))
 
   const yearRev = sum(totalRev)
   const yearExp = sum(totalExp)
   const yearNet = yearRev - yearExp
+  const yearGross = yearRev - sum(totalCogs)
   const margin = yearRev > 0 ? (yearNet / yearRev) * 100 : null
   const prior = FORECAST_YEAR - 1
+
+  const expenseRow = (e: ExpenseLine) => {
+              const nameInput = (
+                <input
+                  type="text"
+                  value={e.name}
+                  placeholder="Expense name"
+                  style={{ ...inputStyle, textAlign: 'left', width: 230 }}
+                  onChange={ev => patchExpense(e.id, x => ({ ...x, name: ev.target.value }))}
+                />
+              )
+              const remove = (
+                <button className="btn" style={{ fontSize: 10, padding: '2px 6px' }} title="Remove this line" onClick={() => edit(d => ({ ...d, expenses: d.expenses.filter(x => x.id !== e.id) }))}>✕</button>
+              )
+              if (e.pctOfRevenue) {
+                // Each month is the percentage of that month's revenue, so there's nothing to override per month.
+                const amounts = expenseAmounts(e, totalRev)
+                return (
+                  <tr key={e.id}>
+                    <td style={{ padding: '3px 3px', whiteSpace: 'nowrap' }}>{nameInput}</td>
+                    <td style={{ padding: '3px 3px', ...num, whiteSpace: 'nowrap' }}>
+                      <NumInput value={e.avg} width={50} kind="avg" onChange={n => patchExpense(e.id, x => ({ ...x, avg: n ?? 0 }))} />
+                      <span style={{ ...muted, marginLeft: 3 }}>%</span>
+                    </td>
+                    {amounts.map((v, i) => <td key={i} className="amt" style={{ ...num, color: 'var(--text3)' }}>{fmt(v)}</td>)}
+                    <td className="amt" style={num}>{fmt(sum(amounts))}</td>
+                    <td></td>
+                    <td>{remove}</td>
+                  </tr>
+                )
+              }
+              return (
+                <InputRow
+                  key={e.id}
+                  labelNode={nameInput}
+                  avg={e.avg} overrides={e.overrides} width={62}
+                  onAvg={n => patchExpense(e.id, x => ({ ...x, avg: n }))}
+                  onOverride={(m, n) => patchExpense(e.id, x => ({ ...x, overrides: withOverride(x.overrides, m, n, x.avg) }))}
+                  onReset={() => patchExpense(e.id, x => ({ ...x, overrides: noOverrides() }))}
+                  total={fmt(sum(expenseAmounts(e, totalRev)))}
+                  actions={remove}
+                />
+              )
+  }
 
   const saveLabel =
     load === 'no-table' ? 'Not saved — one-time setup needed' :
@@ -306,51 +357,28 @@ export function ForecastView({ projects }: { projects: Project[] }) {
           </tbody>
 
           <tbody>
-            <SectionRow title="Expenses ($)" avgLabel="Avg / mo" />
-            {data.expenses.map(e => {
-              const nameInput = (
-                <input
-                  type="text"
-                  value={e.name}
-                  placeholder="Expense name"
-                  style={{ ...inputStyle, textAlign: 'left', width: 230 }}
-                  onChange={ev => patchExpense(e.id, x => ({ ...x, name: ev.target.value }))}
-                />
-              )
-              const remove = (
-                <button className="btn" style={{ fontSize: 10, padding: '2px 6px' }} title="Remove this line" onClick={() => edit(d => ({ ...d, expenses: d.expenses.filter(x => x.id !== e.id) }))}>✕</button>
-              )
-              if (e.pctOfRevenue) {
-                // Each month is the percentage of that month's revenue, so there's nothing to override per month.
-                const amounts = expenseAmounts(e, totalRev)
-                return (
-                  <tr key={e.id}>
-                    <td style={{ padding: '3px 3px', whiteSpace: 'nowrap' }}>{nameInput}</td>
-                    <td style={{ padding: '3px 3px', ...num, whiteSpace: 'nowrap' }}>
-                      <NumInput value={e.avg} width={50} kind="avg" onChange={n => patchExpense(e.id, x => ({ ...x, avg: n ?? 0 }))} />
-                      <span style={{ ...muted, marginLeft: 3 }}>%</span>
-                    </td>
-                    {amounts.map((v, i) => <td key={i} className="amt" style={{ ...num, color: 'var(--text3)' }}>{fmt(v)}</td>)}
-                    <td className="amt" style={num}>{fmt(sum(amounts))}</td>
-                    <td></td>
-                    <td>{remove}</td>
-                  </tr>
-                )
-              }
-              return (
-                <InputRow
-                  key={e.id}
-                  labelNode={nameInput}
-                  avg={e.avg} overrides={e.overrides} width={62}
-                  onAvg={n => patchExpense(e.id, x => ({ ...x, avg: n }))}
-                  onOverride={(m, n) => patchExpense(e.id, x => ({ ...x, overrides: withOverride(x.overrides, m, n, x.avg) }))}
-                  onReset={() => patchExpense(e.id, x => ({ ...x, overrides: noOverrides() }))}
-                  total={fmt(sum(expenseAmounts(e, totalRev)))}
-                  actions={remove}
-                />
-              )
-            })}
-            {data.expenses.length === 0 && (
+            <SectionRow title="Cost of revenue ($)" avgLabel="Avg / mo" />
+            {cogsLines.map(expenseRow)}
+            <tr>
+              <td style={{ borderTop: rule, fontWeight: 700 }}>Gross margin</td>
+              <td style={{ borderTop: rule }}></td>
+              {grossMargin.map((v, i) => <td key={i} className="amt" style={{ ...num, borderTop: rule, fontWeight: 700 }}>{money(v)}</td>)}
+              <td className="amt" style={{ ...num, borderTop: rule, fontWeight: 700 }}>{money(yearGross)}</td>
+              <td style={{ borderTop: rule }}></td><td style={{ borderTop: rule }}></td>
+            </tr>
+            <tr>
+              <td style={muted}>Gross margin %</td>
+              <td></td>
+              {grossMargin.map((v, i) => <td key={i} style={{ ...num, ...muted }}>{totalRev[i] > 0 ? `${Math.round((v / totalRev[i]) * 100)}%` : '—'}</td>)}
+              <td style={{ ...num, ...muted }}>{yearRev > 0 ? `${Math.round((yearGross / yearRev) * 100)}%` : '—'}</td>
+              <td></td><td></td>
+            </tr>
+          </tbody>
+
+          <tbody>
+            <SectionRow title="Operating expenses ($)" avgLabel="Avg / mo" />
+            {opLines.map(expenseRow)}
+            {opLines.length === 0 && (
               <tr><td colSpan={COLS} style={muted}>No expense lines yet.</td></tr>
             )}
             <tr>
@@ -359,17 +387,17 @@ export function ForecastView({ projects }: { projects: Project[] }) {
               </td>
             </tr>
             <tr>
-              <td style={{ borderTop: rule, fontWeight: 700 }}>Total expenses</td>
+              <td style={{ borderTop: rule, fontWeight: 700 }}>Total operating expenses</td>
               <td style={{ borderTop: rule }}></td>
-              {totalExp.map((v, i) => <td key={i} className="amt" style={{ ...num, borderTop: rule, fontWeight: 700 }}>{fmt(v)}</td>)}
-              <td className="amt" style={{ ...num, borderTop: rule, fontWeight: 700 }}>{fmt(yearExp)}</td>
+              {totalOp.map((v, i) => <td key={i} className="amt" style={{ ...num, borderTop: rule, fontWeight: 700 }}>{fmt(v)}</td>)}
+              <td className="amt" style={{ ...num, borderTop: rule, fontWeight: 700 }}>{fmt(sum(totalOp))}</td>
               <td style={{ borderTop: rule }}></td><td style={{ borderTop: rule }}></td>
             </tr>
           </tbody>
 
           <tfoot>
             <tr>
-              <td style={{ fontWeight: 700 }}>Net (revenue − expenses)</td>
+              <td style={{ fontWeight: 700 }}>Net (gross margin − operating expenses)</td>
               <td></td>
               {net.map((v, i) => <td key={i} className="amt" style={{ ...num, fontWeight: 700, color: v < 0 ? 'var(--red)' : 'var(--green)' }}>{money(v)}</td>)}
               <td className="amt" style={{ ...num, fontWeight: 700, color: yearNet < 0 ? 'var(--red)' : 'var(--green)' }}>{totalCell(money(yearNet))}</td>

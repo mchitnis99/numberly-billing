@@ -21,7 +21,8 @@ export type Overrides = (number | null)[]
 // Deals can be overridden per month; the price is a single average for the whole year.
 export type StreamPlan = { avgCount: number; avgPrice: number; countOverrides: Overrides }
 // `pctOfRevenue` lines treat `avg` as a percentage of that month's total revenue instead of dollars.
-export type ExpenseLine = { id: string; name: string; avg: number; overrides: Overrides; pctOfRevenue?: boolean }
+export type ExpenseLine = { id: string; name: string; avg: number; overrides: Overrides; pctOfRevenue?: boolean; cogs?: boolean }
+// `cogs` lines are costs of earning revenue (e.g. payment fees); they sit above Gross Margin.
 export type ForecastData = { streams: Record<StreamKey, StreamPlan>; expenses: ExpenseLine[] }
 export type StreamActuals = Record<StreamKey, { count: number[]; revenue: number[] }>
 
@@ -114,7 +115,7 @@ export function normalizeForecast(raw: RawForecast | null, projects: Project[]):
   const expenses = (raw?.expenses ?? []).map((e): ExpenseLine => {
     const id = e.id || Date.now().toString(36)
     const name = e.name || ''
-    if (typeof e.avg === 'number') return { id, name, avg: e.avg, overrides: pad(e.overrides), ...(e.pctOfRevenue ? { pctOfRevenue: true } : {}) }
+    if (typeof e.avg === 'number') return { id, name, avg: e.avg, overrides: pad(e.overrides), ...(e.pctOfRevenue ? { pctOfRevenue: true } : {}), ...(e.cogs ? { cogs: true } : {}) }
     const m = fromMonthly(e.amounts ?? [])
     return { id, name, avg: m.avg, overrides: m.overrides }
   })
