@@ -696,7 +696,7 @@ export default function App() {
             <option>Fully Paid</option>
             <option>Bad Debt</option>
           </select>
-          {([['J','#534AB7'],['M','#1D9E75'],['G','#378ADD']] as [string,string][]).map(([k,color]) => (
+          {([['J','#534AB7'],['M','#1D9E75'],['G','#378ADD'],['A','#D4537E']] as [string,string][]).map(([k,color]) => (
             <button key={k} onClick={() => setAllocFilter(prev => { const n = new Set(prev); n.has(k) ? n.delete(k) : n.add(k); return n })}
               style={{ padding: '3px 10px', borderRadius: 'var(--radius)', border: `1px solid ${color}`, background: allocFilter.has(k) ? color : 'transparent', color: allocFilter.has(k) ? '#fff' : color, fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', transition: 'all 0.15s' }}>
               {k}

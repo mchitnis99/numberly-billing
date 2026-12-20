@@ -34,11 +34,12 @@ function normalizeMonth(m: string): string {
 
 const JUL_2026 = 2026 * 100 + 6
 
-type MemberKey = 'J' | 'M' | 'G'
+type MemberKey = 'J' | 'M' | 'G' | 'A'
 const MEMBERS: { key: MemberKey; name: string }[] = [
   { key: 'J', name: 'John' },
   { key: 'M', name: 'Monica' },
   { key: 'G', name: 'Gaby' },
+  { key: 'A', name: 'Altion' },
 ]
 
 type EditState = { member: MemberKey; month: string; field: 'payout' | 'dev' } | null
@@ -135,7 +136,7 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
     <div style={{ padding: '1.5rem 0', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
 
       {/* Summary cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${MEMBERS.length}, 1fr)`, gap: 8 }}>
         {memberData.map(({ key, name, sales2026, sales2025 }) => (
           <div key={key} style={{ background: 'var(--surface2)', borderRadius: 'var(--radius)', padding: '0.75rem 1rem', border: '0.5px solid var(--border)' }}>
             <div style={{ fontSize: 10, color: ALLOC_COLORS[key], textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 600, marginBottom: 4 }}>{name}</div>
