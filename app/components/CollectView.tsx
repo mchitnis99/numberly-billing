@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
-import { Project, fmt } from '../lib/data'
+import { Project, fmt, remainingBalance } from '../lib/data'
 import { pendingInvoiceLines } from '../lib/collect'
 
 const sectionLabel: React.CSSProperties = {
@@ -41,15 +41,20 @@ export function CollectView({ projects, onOpen }: { projects: Project[]; onOpen:
           : (
             <div className="table-wrap">
               <table style={{ minWidth: 'auto', tableLayout: 'auto' }}>
-                <thead>
+                <thead style={{ whiteSpace: 'nowrap' }}>
                   <tr>
                     <th>Client</th>
+                    <th>Month</th>
+                    <th>Delivery</th>
+                    <th style={{ width: 'auto', minWidth: 84, whiteSpace: 'nowrap' }}>Sold by</th>
+                    <th>Description</th>
                     <th>Contact</th>
                     <th>Email</th>
                     <th>Invoiced</th>
                     <th>Age</th>
                     <th>Amount</th>
                     <th>Billing thru</th>
+                    <th>Project balance</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -57,12 +62,17 @@ export function CollectView({ projects, onOpen }: { projects: Project[]; onOpen:
                   {lines.map((l, i) => (
                     <tr key={`${l.project.id}-${i}`}>
                       <td style={{ fontWeight: 600 }}>{clientName(l.project)}</td>
+                      <td>{l.project.month}</td>
+                      <td>{l.project.delivery || '—'}</td>
+                      <td>{l.project.soldBy || '—'}</td>
+                      <td title={l.project.description || ''} style={{ maxWidth: 200, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.project.description || '—'}</td>
                       <td>{l.project.contact || '—'}</td>
                       <td>{l.project.email ? <a href={`mailto:${l.project.email}`} style={{ color: 'var(--blue-text)' }}>{l.project.email}</a> : '—'}</td>
                       <td>{l.invoice.date}</td>
                       <td>{ageBadge(l.days)}</td>
                       <td className="amt" style={{ color: 'var(--amber)', fontWeight: 500 }}>{fmt(l.invoice.amt)}</td>
                       <td>{l.project.billingThru || '—'}</td>
+                      <td className="amt">{fmt(remainingBalance(l.project))}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         {l.invoice.stripeInvoiceUrl && (
                           <a href={l.invoice.stripeInvoiceUrl} target="_blank" rel="noreferrer" className="btn" style={{ fontSize: 11, padding: '3px 8px', marginRight: 6, textDecoration: 'none' }}>Stripe</a>

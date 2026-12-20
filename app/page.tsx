@@ -344,7 +344,6 @@ export default function App() {
     // hiding Fully Paid) should never silently hide something you're actively searching for.
     const matchView = !!s ? true :
       view === 'active' ? ps !== 'Fully Paid' && !p.badDebt && !p.done :
-      view === 'collect' ? (!!(p.invoicedAt && p.invoicedAt.length > 0) && ps !== 'Fully Paid') :
       view === 'paid' ? ps === 'Fully Paid' :
       view === 'bad-debt' ? p.badDebt : true
     const matchStatus = !statusFilter || ps === statusFilter
@@ -707,16 +706,11 @@ export default function App() {
 
         {view === 'charts' ? <ChartsView projects={projects} /> :
          view === 'forecast' ? <ForecastView projects={projects} /> :
+         view === 'collect' ? <CollectView projects={projects} onOpen={openDetail} /> :
          view === 'allocations' ? <AllocationsView projects={projects} /> :
          view === 'import-upwork' ? <ImportUpworkView projects={projects} setProjects={setProjects} /> :
          view === 'import-stripe' ? <ImportStripeView projects={projects} setProjects={setProjects} /> :
          (<>
-        {view === 'collect' && (
-          <>
-            <CollectView projects={projects} onOpen={openDetail} />
-            <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text2)', textTransform: 'uppercase', letterSpacing: '0.07em', margin: '0.5rem 0 0.75rem' }}>Invoiced projects — moves to Paid once payment is received</div>
-          </>
-        )}
         <div className="scroll-hint">↔ Scroll horizontally to see all columns</div>
         <div className="table-wrap">
           <table>
