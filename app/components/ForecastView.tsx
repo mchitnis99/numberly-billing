@@ -4,9 +4,12 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { Project, fmt } from '../lib/data'
 import {
   FORECAST_YEAR, MONTHS, STREAMS, FORECAST_SETUP_SQL,
-  ForecastData, ExpenseLine, StreamKey, StreamPlan,
-  sum, streamRevenue, streamActuals, defaultForecast, defaultStreams, loadForecast, saveForecast,
+  ForecastData, ExpenseLine, StreamKey, StreamPlan, Overrides, RawForecast,
+  sum, noOverrides, streamCounts, streamPrices, streamRevenue, expenseAmounts, streamActuals,
+  normalizeForecast, defaultStreams, loadForecast, saveForecast,
 } from '../lib/forecast'
+
+const COLS = 17 // label, avg, 12 months, year, prior year, actions
 
 const sectionLabel: React.CSSProperties = {
   fontSize: 10, fontWeight: 600, color: 'var(--text2)',
@@ -20,21 +23,37 @@ const inputStyle: React.CSSProperties = {
 
 const num: React.CSSProperties = { textAlign: 'right', whiteSpace: 'nowrap' }
 const muted: React.CSSProperties = { color: 'var(--text3)', fontSize: 11 }
+const rule = '1px solid var(--border2)'
 
-function NumInput({ value, onChange, width = 62 }: { value: number; onChange: (n: number) => void; width?: number }) {
+const money = (n: number) => (n < 0 ? `-${fmt(-n)}` : fmt(n))
+const round1 = (n: number) => Math.round(n * 10) / 10
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+
+// Empty text reports null ("no value"); the caller decides what that means.
+function NumInput({ value, onChange, width, kind }: {
+  value: number; onChange: (n: number | null) => void; width: number
+  kind: 'avg' | 'inherited' | 'override'
+}) {
   const [text, setText] = useState(String(value))
   const [focused, setFocused] = useState(false)
   useEffect(() => { if (!focused) setText(String(value)) }, [value, focused])
+  const style: React.CSSProperties = {
+    ...inputStyle, width,
+    ...(kind === 'avg' ? { fontWeight: 600 } : {}),
+    ...(kind === 'inherited' ? { color: 'var(--text3)' } : {}),
+    ...(kind === 'override' ? { border: '1px solid var(--amber)' } : {}),
+  }
   return (
     <input
       type="text"
       inputMode="decimal"
       value={text}
-      style={{ ...inputStyle, width }}
+      style={style}
       onFocus={e => { setFocused(true); e.target.select() }}
       onBlur={() => setFocused(false)}
       onChange={e => {
         setText(e.target.value)
+        if (e.target.value.trim() === '') { onChange(null); return }
         const n = parseFloat(e.target.value.replace(/[$,]/g, ''))
         onChange(isNaN(n) ? 0 : n)
       }}
@@ -42,11 +61,43 @@ function NumInput({ value, onChange, width = 62 }: { value: number; onChange: (n
   )
 }
 
-const money = (n: number) => (n < 0 ? `-${fmt(-n)}` : fmt(n))
+// One editable row: an average that fills every month, plus per-month overrides on top of it.
+function InputRow({ label, labelNode, avg, overrides, width, onAvg, onOverride, onReset, total, reference, actions }: {
+  label?: string; labelNode?: React.ReactNode
+  avg: number; overrides: Overrides; width: number
+  onAvg: (n: number) => void
+  onOverride: (month: number, n: number | null) => void
+  onReset: () => void
+  total: React.ReactNode; reference?: React.ReactNode; actions?: React.ReactNode
+}) {
+  const hasOverrides = overrides.some(o => o !== null)
+  return (
+    <tr>
+      <td style={{ padding: '3px 3px', whiteSpace: 'nowrap' }}>{labelNode ?? label}</td>
+      <td style={{ padding: '3px 3px', ...num }}><NumInput value={avg} width={width + 8} kind="avg" onChange={n => onAvg(n ?? 0)} /></td>
+      {MONTHS.map((_, i) => (
+        <td key={i} style={{ padding: '3px 3px', ...num }}>
+          <NumInput value={overrides[i] ?? avg} width={width} kind={overrides[i] === null ? 'inherited' : 'override'} onChange={n => onOverride(i, n)} />
+        </td>
+      ))}
+      <td className="amt" style={num}>{total}</td>
+      <td style={{ ...num, ...muted }}>{reference ?? ''}</td>
+      <td style={{ whiteSpace: 'nowrap' }}>
+        {hasOverrides && (
+          <button className="btn" style={{ fontSize: 10, padding: '2px 6px', marginRight: 4 }} title="Clear the month overrides — every month uses the average again" onClick={onReset}>Reset</button>
+        )}
+        {actions}
+      </td>
+    </tr>
+  )
+}
 
-const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+function SectionRow({ title }: { title: string }) {
+  return <tr><td colSpan={COLS} style={{ ...sectionLabel, paddingTop: 22, borderBottom: rule }}>{title}</td></tr>
+}
 
 export function ForecastView({ projects }: { projects: Project[] }) {
+  const [raw, setRaw] = useState<RawForecast | null>(null)
   const [data, setData] = useState<ForecastData | null>(null)
   const [load, setLoad] = useState<'loading' | 'ready' | 'no-table' | 'error'>('loading')
   const [loadMsg, setLoadMsg] = useState('')
@@ -60,19 +111,20 @@ export function ForecastView({ projects }: { projects: Project[] }) {
     let cancelled = false
     loadForecast().then(res => {
       if (cancelled) return
-      if (res.status === 'ok') { setData(res.data); setLoad('ready') }
+      if (res.status === 'ok') { setRaw(res.data); setLoad('ready') }
       else if (res.status === 'no-table') setLoad('no-table')
       else { setLoadMsg(res.message); setLoad('error') }
     })
     return () => { cancelled = true }
   }, [])
 
-  // No saved forecast yet: start from the trailing run-rate once bookings have loaded.
+  // Once bookings have loaded: the saved forecast (brought up to the current shape), or the
+  // trailing run-rate if nothing has been saved yet.
   useEffect(() => {
     if ((load === 'ready' || load === 'no-table') && data === null && projects.length > 0) {
-      setData(defaultForecast(projects))
+      setData(normalizeForecast(raw, projects))
     }
-  }, [load, data, projects])
+  }, [load, data, raw, projects])
 
   useEffect(() => {
     if (!dirty || !data || load !== 'ready') return
@@ -96,18 +148,12 @@ export function ForecastView({ projects }: { projects: Project[] }) {
     setData(d => (d ? fn(d) : d))
     setDirty(true)
   }
-  function setStream(key: StreamKey, field: keyof StreamPlan, month: number, value: number) {
-    edit(d => ({ ...d, streams: { ...d.streams, [key]: { ...d.streams[key], [field]: d.streams[key][field].map((v, i) => (i === month ? value : v)) } } }))
-  }
-  function fillStream(key: StreamKey, field: keyof StreamPlan) {
-    edit(d => ({ ...d, streams: { ...d.streams, [key]: { ...d.streams[key], [field]: Array(12).fill(d.streams[key][field][0]) } } }))
-  }
-  function setExpense(id: string, patch: Partial<ExpenseLine>) {
-    edit(d => ({ ...d, expenses: d.expenses.map(e => (e.id === id ? { ...e, ...patch } : e)) }))
-  }
-  function setExpenseMonth(id: string, month: number, value: number) {
-    edit(d => ({ ...d, expenses: d.expenses.map(e => (e.id === id ? { ...e, amounts: e.amounts.map((v, i) => (i === month ? value : v)) } : e)) }))
-  }
+  const patchStream = (key: StreamKey, patch: Partial<StreamPlan>) =>
+    edit(d => ({ ...d, streams: { ...d.streams, [key]: { ...d.streams[key], ...patch } } }))
+  const withOverride = (o: Overrides, month: number, n: number | null, avg: number): Overrides =>
+    o.map((v, i) => (i === month ? (n === null || n === avg ? null : n) : v))
+  const patchExpense = (id: string, fn: (e: ExpenseLine) => ExpenseLine) =>
+    edit(d => ({ ...d, expenses: d.expenses.map(e => (e.id === id ? fn(e) : e)) }))
 
   if (load === 'loading' || (load !== 'error' && !data)) {
     return <p style={{ fontSize: 12, color: 'var(--text3)', padding: '1.5rem 0' }}>{load === 'loading' ? 'Loading forecast…' : 'Waiting for bookings to load…'}</p>
@@ -116,16 +162,19 @@ export function ForecastView({ projects }: { projects: Project[] }) {
     return <p style={{ fontSize: 12, color: 'var(--red)', padding: '1.5rem 0' }}>Couldn’t load the forecast: {loadMsg}</p>
   }
 
-  const revByStream = STREAMS.map(s => streamRevenue(data.streams[s.key]))
-  const totalRev = MONTHS.map((_, i) => revByStream.reduce((t, r) => t + r[i], 0))
-  const totalExp = MONTHS.map((_, i) => data.expenses.reduce((t, e) => t + (e.amounts[i] || 0), 0))
+  const counts = STREAMS.map(s => streamCounts(data.streams[s.key]))
+  const revs = STREAMS.map(s => streamRevenue(data.streams[s.key]))
+  const totalDeals = MONTHS.map((_, i) => counts.reduce((t, c) => t + c[i], 0))
+  const totalRev = MONTHS.map((_, i) => revs.reduce((t, r) => t + r[i], 0))
+  const totalExp = MONTHS.map((_, i) => data.expenses.reduce((t, e) => t + expenseAmounts(e)[i], 0))
   const net = totalRev.map((r, i) => r - totalExp[i])
-  const actual2026Total = MONTHS.map((_, i) => STREAMS.reduce((t, s) => t + actual2026[s.key].revenue[i], 0))
+  const actual2026Rev = MONTHS.map((_, i) => STREAMS.reduce((t, s) => t + actual2026[s.key].revenue[i], 0))
 
   const yearRev = sum(totalRev)
   const yearExp = sum(totalExp)
   const yearNet = yearRev - yearExp
   const margin = yearRev > 0 ? (yearNet / yearRev) * 100 : null
+  const prior = FORECAST_YEAR - 1
 
   const saveLabel =
     load === 'no-table' ? 'Not saved — one-time setup needed' :
@@ -134,7 +183,8 @@ export function ForecastView({ projects }: { projects: Project[] }) {
     dirty ? 'Unsaved changes…' :
     saveState === 'saved' ? 'Saved ✓' : ''
 
-  const cell: React.CSSProperties = { padding: '3px 3px' }
+  const dot = (color: string) => <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: color, marginRight: 6 }} />
+  const totalCell = (v: React.ReactNode) => <span style={{ fontWeight: 700 }}>{v}</span>
 
   return (
     <div style={{ padding: '1.5rem 0', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -150,14 +200,14 @@ export function ForecastView({ projects }: { projects: Project[] }) {
       )}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <div style={sectionLabel}>{FORECAST_YEAR} Forecast — booked revenue by stream, less expenses</div>
+        <div style={sectionLabel}>{FORECAST_YEAR} Forecast — booked revenue by service, less expenses</div>
         <span style={{ ...muted, marginLeft: 'auto' }}>{saveLabel}</span>
         <button
           className="btn"
           style={{ fontSize: 11, padding: '3px 8px' }}
-          title={`Reset the three revenue streams to their Jul–Dec ${FORECAST_YEAR - 1} run-rate`}
+          title={`Reset every service's average and prices to its Jul–Dec ${prior} run-rate and clear month overrides`}
           onClick={() => {
-            if (window.confirm(`Reset all revenue inputs to the Jul–Dec ${FORECAST_YEAR - 1} run-rate? Your expense lines are kept.`)) {
+            if (window.confirm(`Reset all revenue inputs to the Jul–Dec ${prior} run-rate and clear month overrides? Your expense lines are kept.`)) {
               edit(d => ({ ...d, streams: defaultStreams(projects) }))
             }
           }}
@@ -168,7 +218,7 @@ export function ForecastView({ projects }: { projects: Project[] }) {
 
       <div className="metrics">
         <div className="metric"><div className="metric-label">{FORECAST_YEAR} revenue</div><div className="metric-value green">{fmt(yearRev)}</div></div>
-        <div className="metric"><div className="metric-label">{FORECAST_YEAR - 1} booked (these streams)</div><div className="metric-value">{fmt(sum(actual2026Total))}</div></div>
+        <div className="metric"><div className="metric-label">{prior} booked (these services)</div><div className="metric-value">{fmt(sum(actual2026Rev))}</div></div>
         <div className="metric"><div className="metric-label">Expenses</div><div className="metric-value amber">{fmt(yearExp)}</div></div>
         <div className="metric"><div className="metric-label">Net</div><div className="metric-value" style={{ color: yearNet < 0 ? 'var(--red)' : undefined }}>{money(yearNet)}</div></div>
         <div className="metric"><div className="metric-label">Margin</div><div className="metric-value">{margin === null ? '—' : `${Math.round(margin)}%`}</div></div>
@@ -179,110 +229,142 @@ export function ForecastView({ projects }: { projects: Project[] }) {
           <thead>
             <tr>
               <th style={{ textAlign: 'left' }}></th>
+              <th style={num}>Avg</th>
               {MONTHS.map(m => <th key={m} style={num}>{m}</th>)}
               <th style={num}>{FORECAST_YEAR}</th>
+              <th style={num}>{prior}</th>
               <th></th>
             </tr>
           </thead>
+
           <tbody>
+            <SectionRow title="Deals (#)" />
             {STREAMS.map((s, si) => {
               const plan = data.streams[s.key]
-              const rev = revByStream[si]
-              const deals = sum(plan.count)
-              const act = actual2026[s.key]
-              const top: React.CSSProperties = { borderTop: '1px solid var(--border2)' }
-              return [
-                <tr key={`${s.key}-n`}>
-                  <td style={{ ...top, fontWeight: 600, whiteSpace: 'nowrap' }}>
-                    <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: s.color, marginRight: 6 }} />{s.label}
-                    <span style={{ ...muted, fontWeight: 400 }}> · # deals</span>
-                  </td>
-                  {MONTHS.map((_, i) => <td key={i} style={{ ...cell, ...top, ...num }}><NumInput value={plan.count[i]} onChange={v => setStream(s.key, 'count', i, v)} /></td>)}
-                  <td className="amt" style={{ ...top, ...num }}>{Math.round(deals * 10) / 10}</td>
-                  <td style={top}><button className="btn" style={{ fontSize: 10, padding: '2px 6px' }} title="Copy Jan to every month" onClick={() => fillStream(s.key, 'count')}>Fill</button></td>
-                </tr>,
-                <tr key={`${s.key}-p`}>
-                  <td style={{ ...muted, paddingLeft: 22 }}>avg price ($)</td>
-                  {MONTHS.map((_, i) => <td key={i} style={{ ...cell, ...num }}><NumInput value={plan.price[i]} onChange={v => setStream(s.key, 'price', i, v)} width={68} /></td>)}
-                  <td className="amt" style={num}>{deals > 0 ? fmt(sum(rev) / deals) : '—'}</td>
-                  <td><button className="btn" style={{ fontSize: 10, padding: '2px 6px' }} title="Copy Jan to every month" onClick={() => fillStream(s.key, 'price')}>Fill</button></td>
-                </tr>,
-                <tr key={`${s.key}-r`}>
-                  <td style={{ paddingLeft: 22, fontWeight: 600 }}>revenue</td>
-                  {rev.map((v, i) => <td key={i} className="amt" style={{ ...num, fontWeight: 600 }}>{fmt(v)}</td>)}
-                  <td className="amt" style={{ ...num, fontWeight: 600 }}>{fmt(sum(rev))}</td>
-                  <td></td>
-                </tr>,
-                <tr key={`${s.key}-a`}>
-                  <td style={{ ...muted, paddingLeft: 22 }}>{FORECAST_YEAR - 1} actual (# · $)</td>
-                  {MONTHS.map((_, i) => <td key={i} style={{ ...num, ...muted }}>{act.count[i] ? `${act.count[i]} · ${fmt(act.revenue[i])}` : '—'}</td>)}
-                  <td style={{ ...num, ...muted }}>{sum(act.count)} · {fmt(sum(act.revenue))}</td>
-                  <td></td>
-                </tr>,
-              ]
+              return (
+                <InputRow
+                  key={s.key}
+                  labelNode={<span style={{ fontWeight: 600 }}>{dot(s.color)}{s.label}</span>}
+                  avg={plan.avgCount} overrides={plan.countOverrides} width={52}
+                  onAvg={n => patchStream(s.key, { avgCount: n })}
+                  onOverride={(m, n) => patchStream(s.key, { countOverrides: withOverride(plan.countOverrides, m, n, plan.avgCount) })}
+                  onReset={() => patchStream(s.key, { countOverrides: noOverrides() })}
+                  total={round1(sum(counts[si]))}
+                  reference={sum(actual2026[s.key].count)}
+                />
+              )
             })}
-
             <tr>
-              <td style={{ borderTop: '1px solid var(--border2)', fontWeight: 700 }}>Total revenue</td>
-              {totalRev.map((v, i) => <td key={i} className="amt" style={{ ...num, borderTop: '1px solid var(--border2)', fontWeight: 700 }}>{fmt(v)}</td>)}
-              <td className="amt" style={{ ...num, borderTop: '1px solid var(--border2)', fontWeight: 700 }}>{fmt(yearRev)}</td>
-              <td style={{ borderTop: '1px solid var(--border2)' }}></td>
+              <td style={{ borderTop: rule, fontWeight: 700 }}>Total deals</td>
+              <td style={{ borderTop: rule }}></td>
+              {totalDeals.map((v, i) => <td key={i} className="amt" style={{ ...num, borderTop: rule, fontWeight: 700 }}>{round1(v)}</td>)}
+              <td className="amt" style={{ ...num, borderTop: rule, fontWeight: 700 }}>{round1(sum(totalDeals))}</td>
+              <td style={{ ...num, ...muted, borderTop: rule }}>{STREAMS.reduce((t, s) => t + sum(actual2026[s.key].count), 0)}</td>
+              <td style={{ borderTop: rule }}></td>
+            </tr>
+
+            <SectionRow title="Average price ($)" />
+            {STREAMS.map((s, si) => {
+              const plan = data.streams[s.key]
+              const deals = sum(counts[si])
+              const a = actual2026[s.key]
+              return (
+                <InputRow
+                  key={s.key}
+                  labelNode={<span style={{ fontWeight: 600 }}>{dot(s.color)}{s.label}</span>}
+                  avg={plan.avgPrice} overrides={plan.priceOverrides} width={62}
+                  onAvg={n => patchStream(s.key, { avgPrice: n })}
+                  onOverride={(m, n) => patchStream(s.key, { priceOverrides: withOverride(plan.priceOverrides, m, n, plan.avgPrice) })}
+                  onReset={() => patchStream(s.key, { priceOverrides: noOverrides() })}
+                  total={deals > 0 ? fmt(sum(revs[si]) / deals) : '—'}
+                  reference={sum(a.count) > 0 ? fmt(sum(a.revenue) / sum(a.count)) : '—'}
+                />
+              )
+            })}
+          </tbody>
+
+          <tbody>
+            <SectionRow title="Revenue ($)" />
+            {STREAMS.map((s, si) => (
+              <tr key={s.key}>
+                <td style={{ padding: '3px 3px', fontWeight: 600, whiteSpace: 'nowrap' }}>{dot(s.color)}{s.label}</td>
+                <td></td>
+                {revs[si].map((v, i) => <td key={i} className="amt" style={num}>{fmt(v)}</td>)}
+                <td className="amt" style={{ ...num, fontWeight: 600 }}>{fmt(sum(revs[si]))}</td>
+                <td style={{ ...num, ...muted }}>{fmt(sum(actual2026[s.key].revenue))}</td>
+                <td></td>
+              </tr>
+            ))}
+            <tr>
+              <td style={{ borderTop: rule, fontWeight: 700 }}>Total revenue</td>
+              <td style={{ borderTop: rule }}></td>
+              {totalRev.map((v, i) => <td key={i} className="amt" style={{ ...num, borderTop: rule, fontWeight: 700 }}>{fmt(v)}</td>)}
+              <td className="amt" style={{ ...num, borderTop: rule, fontWeight: 700 }}>{fmt(yearRev)}</td>
+              <td style={{ ...num, ...muted, borderTop: rule }}>{fmt(sum(actual2026Rev))}</td>
+              <td style={{ borderTop: rule }}></td>
             </tr>
             <tr>
-              <td style={muted}>{FORECAST_YEAR - 1} booked (these streams)</td>
-              {actual2026Total.map((v, i) => <td key={i} style={{ ...num, ...muted }}>{fmt(v)}</td>)}
-              <td style={{ ...num, ...muted }}>{fmt(sum(actual2026Total))}</td>
+              <td style={muted}>{prior} booked, by month</td>
               <td></td>
+              {actual2026Rev.map((v, i) => <td key={i} style={{ ...num, ...muted }}>{fmt(v)}</td>)}
+              <td></td><td></td><td></td>
             </tr>
+          </tbody>
 
-            <tr><td colSpan={15} style={{ ...sectionLabel, paddingTop: 20 }}>Expenses</td></tr>
+          <tbody>
+            <SectionRow title="Expenses ($)" />
             {data.expenses.map(e => (
-              <tr key={e.id}>
-                <td style={cell}>
+              <InputRow
+                key={e.id}
+                labelNode={
                   <input
                     type="text"
                     value={e.name}
                     placeholder="Expense name"
-                    style={{ ...inputStyle, textAlign: 'left', width: 190 }}
-                    onChange={ev => setExpense(e.id, { name: ev.target.value })}
+                    style={{ ...inputStyle, textAlign: 'left', width: 200 }}
+                    onChange={ev => patchExpense(e.id, x => ({ ...x, name: ev.target.value }))}
                   />
-                </td>
-                {MONTHS.map((_, i) => <td key={i} style={{ ...cell, ...num }}><NumInput value={e.amounts[i] || 0} onChange={v => setExpenseMonth(e.id, i, v)} width={68} /></td>)}
-                <td className="amt" style={num}>{fmt(sum(e.amounts))}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>
-                  <button className="btn" style={{ fontSize: 10, padding: '2px 6px', marginRight: 4 }} title="Copy Jan to every month" onClick={() => setExpense(e.id, { amounts: Array(12).fill(e.amounts[0] || 0) })}>Fill</button>
-                  <button className="btn" style={{ fontSize: 10, padding: '2px 6px' }} title="Remove this line" onClick={() => edit(d => ({ ...d, expenses: d.expenses.filter(x => x.id !== e.id) }))}>✕</button>
-                </td>
-              </tr>
+                }
+                avg={e.avg} overrides={e.overrides} width={62}
+                onAvg={n => patchExpense(e.id, x => ({ ...x, avg: n }))}
+                onOverride={(m, n) => patchExpense(e.id, x => ({ ...x, overrides: withOverride(x.overrides, m, n, x.avg) }))}
+                onReset={() => patchExpense(e.id, x => ({ ...x, overrides: noOverrides() }))}
+                total={fmt(sum(expenseAmounts(e)))}
+                actions={<button className="btn" style={{ fontSize: 10, padding: '2px 6px' }} title="Remove this line" onClick={() => edit(d => ({ ...d, expenses: d.expenses.filter(x => x.id !== e.id) }))}>✕</button>}
+              />
             ))}
             {data.expenses.length === 0 && (
-              <tr><td colSpan={15} style={muted}>No expense lines yet.</td></tr>
+              <tr><td colSpan={COLS} style={muted}>No expense lines yet.</td></tr>
             )}
             <tr>
-              <td colSpan={15} style={cell}>
-                <button className="btn" style={{ fontSize: 11, padding: '3px 8px' }} onClick={() => edit(d => ({ ...d, expenses: [...d.expenses, { id: newId(), name: '', amounts: Array(12).fill(0) }] }))}>+ Add expense line</button>
+              <td colSpan={COLS} style={{ padding: '3px 3px' }}>
+                <button className="btn" style={{ fontSize: 11, padding: '3px 8px' }} onClick={() => edit(d => ({ ...d, expenses: [...d.expenses, { id: newId(), name: '', avg: 0, overrides: noOverrides() }] }))}>+ Add expense line</button>
               </td>
             </tr>
             <tr>
-              <td style={{ borderTop: '1px solid var(--border2)', fontWeight: 700 }}>Total expenses</td>
-              {totalExp.map((v, i) => <td key={i} className="amt" style={{ ...num, borderTop: '1px solid var(--border2)', fontWeight: 700 }}>{fmt(v)}</td>)}
-              <td className="amt" style={{ ...num, borderTop: '1px solid var(--border2)', fontWeight: 700 }}>{fmt(yearExp)}</td>
-              <td style={{ borderTop: '1px solid var(--border2)' }}></td>
+              <td style={{ borderTop: rule, fontWeight: 700 }}>Total expenses</td>
+              <td style={{ borderTop: rule }}></td>
+              {totalExp.map((v, i) => <td key={i} className="amt" style={{ ...num, borderTop: rule, fontWeight: 700 }}>{fmt(v)}</td>)}
+              <td className="amt" style={{ ...num, borderTop: rule, fontWeight: 700 }}>{fmt(yearExp)}</td>
+              <td style={{ borderTop: rule }}></td><td style={{ borderTop: rule }}></td>
             </tr>
           </tbody>
+
           <tfoot>
             <tr>
               <td style={{ fontWeight: 700 }}>Net (revenue − expenses)</td>
-              {net.map((v, i) => <td key={i} className="amt" style={{ ...num, fontWeight: 700, color: v < 0 ? 'var(--red)' : 'var(--green)' }}>{money(v)}</td>)}
-              <td className="amt" style={{ ...num, fontWeight: 700, color: yearNet < 0 ? 'var(--red)' : 'var(--green)' }}>{money(yearNet)}</td>
               <td></td>
+              {net.map((v, i) => <td key={i} className="amt" style={{ ...num, fontWeight: 700, color: v < 0 ? 'var(--red)' : 'var(--green)' }}>{money(v)}</td>)}
+              <td className="amt" style={{ ...num, fontWeight: 700, color: yearNet < 0 ? 'var(--red)' : 'var(--green)' }}>{totalCell(money(yearNet))}</td>
+              <td></td><td></td>
             </tr>
           </tfoot>
         </table>
       </div>
 
       <p style={{ ...muted, margin: 0 }}>
-        Revenue is on a booked basis, the same as the KPIs. Starting values are the Jul–Dec {FORECAST_YEAR - 1} run-rate for each stream; edit any month, or use Fill to copy January across the year.
+        Set the <b>Avg</b> and every month follows it. Type in a month to override just that month (it turns amber); clear the cell, or use Reset, to go back to the average.
+        Revenue is booked, the same as the KPIs. Starting values are each service’s Jul–Dec {prior} run-rate; the {prior} column shows full-year totals for comparison.
       </p>
     </div>
   )
