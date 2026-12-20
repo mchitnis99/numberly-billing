@@ -34,6 +34,12 @@ function normalizeMonth(m: string): string {
 
 const JUL_2026 = 2026 * 100 + 6
 
+// Members paid a fixed monthly amount rather than purely a % of revenue. The ledger shows whether
+// their allocated share each month covers that amount, so the shortfall can be topped up on projects.
+const FLAT_PAY: Partial<Record<string, { monthly: number; fromNum: number; label: string }>> = {
+  A: { monthly: 2500, fromNum: 2026 * 100 + 9, label: 'Q4 2026 onward' },  // Oct 2026
+}
+
 type MemberKey = 'J' | 'M' | 'G' | 'A'
 const MEMBERS: { key: MemberKey; name: string }[] = [
   { key: 'J', name: 'John' },
@@ -88,7 +94,8 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
       const revSharePct = sales > 0 ? revShare / sales * 100 : 0
       const pctCollected = revShare > 0 ? cashEarned / revShare * 100 : 0
       running = balance
-      return { month, sales, revShare, revSharePct, cashEarned, devEarning, payout, payAvailable, balance, pctCollected }
+      const monthBooked = ps.reduce((s, p) => s + p.amount, 0)
+      return { month, monthBooked, sales, revShare, revSharePct, cashEarned, devEarning, payout, payAvailable, balance, pctCollected }
     })
     const totalSales = rows.reduce((s, r) => s + r.sales, 0)
     const totalRevShare = rows.reduce((s, r) => s + r.revShare, 0)
@@ -175,6 +182,58 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
 
             {!isCollapsed && (
               <>
+                {/* Flat-pay coverage: does the allocated share cover the fixed monthly amount? */}
+                {FLAT_PAY[key] && (() => {
+                  const cfg = FLAT_PAY[key]!
+                  const cov = rows.filter(r => monthToNum(r.month) >= cfg.fromNum)
+                  if (cov.length === 0) return null
+                  const target = cfg.monthly * cov.length
+                  const alloc = cov.reduce((s, r) => s + r.revShare, 0)
+                  const th: React.CSSProperties = { textAlign: 'right', padding: '4px 10px', fontSize: 10, fontWeight: 600, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.04em' }
+                  const td: React.CSSProperties = { textAlign: 'right', padding: '4px 10px', fontSize: 12 }
+                  return (
+                    <div style={{ padding: '10px 14px', borderBottom: '0.5px solid var(--border)', background: 'var(--surface)' }}>
+                      <div style={{ fontSize: 11, color: 'var(--text2)', marginBottom: 6 }}>
+                        <b>Coverage of {fmt(cfg.monthly)}/mo flat pay</b> ({cfg.label}) — allocated share (Rev Share) vs. what he needs
+                      </div>
+                      <table style={{ borderCollapse: 'collapse', width: '100%', maxWidth: 760 }}>
+                        <thead>
+                          <tr>
+                            <th style={{ ...th, textAlign: 'left' }}>Month</th>
+                            <th style={th}>Needs</th><th style={th}>Allocated</th><th style={th}>Still to allocate</th>
+                            <th style={th}>Covered</th><th style={th}>Month's sales</th><th style={th}>% of sales to cover</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {cov.map(r => {
+                            const gap = Math.max(0, cfg.monthly - r.revShare)
+                            const covered = r.revShare / cfg.monthly * 100
+                            return (
+                              <tr key={r.month}>
+                                <td style={{ ...td, textAlign: 'left' }}>{r.month}</td>
+                                <td style={td}>{fmt(cfg.monthly)}</td>
+                                <td style={td}>{fmt(r.revShare)}</td>
+                                <td style={{ ...td, fontWeight: 600, color: gap > 0 ? 'var(--amber)' : 'var(--green)' }}>{gap > 0 ? fmt(gap) : '✓ covered'}</td>
+                                <td style={{ ...td, color: 'var(--text2)' }}>{Math.round(Math.min(covered, 999))}%</td>
+                                <td style={{ ...td, color: 'var(--text2)' }}>{fmt(r.monthBooked)}</td>
+                                <td style={{ ...td, color: 'var(--text2)' }}>{r.monthBooked > 0 ? (cfg.monthly / r.monthBooked * 100).toFixed(1) + '%' : '—'}</td>
+                              </tr>
+                            )
+                          })}
+                          <tr>
+                            <td style={{ ...td, textAlign: 'left', fontWeight: 700, borderTop: '0.5px solid var(--border)' }}>Total</td>
+                            <td style={{ ...td, fontWeight: 700, borderTop: '0.5px solid var(--border)' }}>{fmt(target)}</td>
+                            <td style={{ ...td, fontWeight: 700, borderTop: '0.5px solid var(--border)' }}>{fmt(alloc)}</td>
+                            <td style={{ ...td, fontWeight: 700, borderTop: '0.5px solid var(--border)', color: alloc < target ? 'var(--amber)' : 'var(--green)' }}>{alloc < target ? fmt(target - alloc) : '✓ covered'}</td>
+                            <td style={{ ...td, color: 'var(--text2)', borderTop: '0.5px solid var(--border)' }}>{Math.round(alloc / target * 100)}%</td>
+                            <td style={{ borderTop: '0.5px solid var(--border)' }}></td><td style={{ borderTop: '0.5px solid var(--border)' }}></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )
+                })()}
+
                 {/* Opening Balance row */}
                 <div style={{
                   display: 'flex', alignItems: 'center', gap: 12,
