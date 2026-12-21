@@ -46,8 +46,7 @@ function extractYear(m: string): string {
 const DELIVERY_COLORS: Record<string, string> = {
   'FM':                   '#1D9E75',
   'FM Update':            '#378ADD',
-  'Pitch Deck':           '#8E6BE8',
-  'BP':                   '#E0509A',
+  'Decks / BP':           '#8E6BE8',
   'Advisory':             '#F2994A',
   'Fractional CFO':       '#E5C13A',
   'Custom Tool': '#9BD13F',
@@ -176,13 +175,17 @@ export function ChartsView({ projects }: { projects: Project[] }) {
   }))
 
   // 2026 bookings by delivery type — stacked bar per month
-  const KNOWN_DELIVERIES = ['FM', 'FM Update', 'Advisory', 'Pitch Deck', 'BP', 'Fractional CFO', 'Custom Tool']
+  const KNOWN_DELIVERIES = ['FM', 'FM Update', 'Advisory', 'Fractional CFO', 'Custom Tool']
+  // Pitch decks and business plans are reported together.
+  const DECKS = 'Decks / BP'
   // Delivery type allows picking more than one (e.g. "Advisory, PD"), stored as a comma-separated
   // string — split it out so each selected type is recognized on its own instead of the whole
   // string falling through to "Other" because it doesn't exactly match a single known value.
   function normalizeDelivery(raw: string | undefined): string[] {
     const parts = (raw ?? '').split(',').map(s => s.trim()).filter(Boolean)
-    return parts.map(d => d === 'PD' ? 'Pitch Deck' : KNOWN_DELIVERIES.includes(d) ? d : 'Other')
+    const types = parts.map(d => ['PD', 'Pitch Deck', 'BP', 'Business Plan'].includes(d) ? DECKS : KNOWN_DELIVERIES.includes(d) ? d : 'Other')
+    // A project with both a deck and a business plan is one Decks / BP item, not two.
+    return [...new Set(types)]
   }
 
   const projects2026 = projects.filter(p => extractYear(p.month) === '2026')
