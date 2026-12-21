@@ -204,6 +204,26 @@ export function ChartsView({ projects }: { projects: Project[] }) {
     return row
   })
 
+  // Deal count by delivery type. A multi-type project counts once in each type it includes, so a row
+  // can add up to more than its Projects figure (which counts each project once).
+  const deliveryCounts = MONTHS.map(m => {
+    const month = m + ' 2026'
+    const counts: Record<string, number> = {}
+    deliveries.forEach(d => { counts[d] = 0 })
+    let projectsInMonth = 0
+    projects.filter(p => normalizeMonth(p.month) === month).forEach(p => {
+      const types = [...new Set(normalizeDelivery(p.delivery))]
+      if (types.length === 0) return
+      projectsInMonth++
+      types.forEach(d => { counts[d] += 1 })
+    })
+    return { month: m, counts, projects: projectsInMonth }
+  })
+  const deliveryCountTotals = {
+    counts: Object.fromEntries(deliveries.map(d => [d, deliveryCounts.reduce((t, r) => t + r.counts[d], 0)])) as Record<string, number>,
+    projects: deliveryCounts.reduce((t, r) => t + r.projects, 0),
+  }
+
   // Top clients by lifetime billing (Booked Amount), across all months/years. Some startup names
   // carry a trailing address/newline (e.g. "Night & Day Drinks Group Ltd\n71-75 Shelton Street...")
   // — group and display by just the first line so those don't fragment into separate rows.
@@ -371,6 +391,49 @@ export function ChartsView({ projects }: { projects: Project[] }) {
               </BarChart>
             </ResponsiveContainer>
           )}
+
+        {deliveries.length > 0 && (
+          <>
+            <div style={{ ...sectionLabel, marginTop: '1.25rem' }}>2026 Deals by Delivery Type (count)</div>
+            <div className="table-wrap">
+              <table style={{ minWidth: 'auto', tableLayout: 'auto' }}>
+                <thead>
+                  <tr>
+                    <th>Month</th>
+                    {deliveries.map((d, i) => (
+                      <th key={d} style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, marginRight: 5, background: DELIVERY_COLORS[d] || FALLBACK_COLORS[i % FALLBACK_COLORS.length] }} />
+                        {d}
+                      </th>
+                    ))}
+                    <th style={{ textAlign: 'right' }} title="Each project counted once, however many delivery types it has">Projects</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deliveryCounts.map(r => (
+                    <tr key={r.month}>
+                      <td>{r.month}</td>
+                      {deliveries.map(d => (
+                        <td key={d} className="amt" style={{ textAlign: 'right', color: r.counts[d] ? undefined : 'var(--text3)' }}>{r.counts[d] || '—'}</td>
+                      ))}
+                      <td className="amt" style={{ textAlign: 'right', fontWeight: 600 }}>{r.projects || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td style={{ fontWeight: 600 }}>2026 total</td>
+                    {deliveries.map(d => <td key={d} className="amt" style={{ textAlign: 'right', fontWeight: 600 }}>{deliveryCountTotals.counts[d]}</td>)}
+                    <td className="amt" style={{ textAlign: 'right', fontWeight: 600 }}>{deliveryCountTotals.projects}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            <p style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6 }}>
+              A project with more than one delivery type counts once under each, so the types can add up to more than Projects.
+            </p>
+          </>
+        )}
       </div>
 
     </div>
