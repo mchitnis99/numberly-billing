@@ -2,7 +2,15 @@
 
 import { useMemo } from 'react'
 import { Project, fmt, remainingBalance } from '../lib/data'
-import { pendingInvoiceLines } from '../lib/collect'
+import { pendingInvoiceLines, compareClientWeek } from '../lib/collect'
+
+const MONTH_ORDER = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+function monthToNum(m: string): number {
+  const match = m.replace(/,/g, '').trim().match(/^([A-Za-z]+)[\s-](\d{2,4})$/)
+  if (!match) return 0
+  const yr = parseInt(match[2])
+  return (yr < 100 ? 2000 + yr : yr) * 100 + MONTH_ORDER.indexOf(match[1])
+}
 
 const sectionLabel: React.CSSProperties = {
   fontSize: 10, fontWeight: 600, color: 'var(--text2)',
@@ -20,10 +28,11 @@ function ageBadge(days: number | null) {
 }
 
 export function CollectView({ projects, onOpen }: { projects: Project[]; onOpen: (id: number) => void }) {
-  const lines = useMemo(() => pendingInvoiceLines(projects), [projects])
+  const lines = useMemo(() => pendingInvoiceLines(projects).sort((a, b) =>
+    monthToNum(a.project.month) - monthToNum(b.project.month) || compareClientWeek(a.project, b.project)), [projects])
   const awaiting = lines.reduce((s, l) => s + l.invoice.amt, 0)
   const over30 = lines.reduce((s, l) => s + ((l.days ?? 0) > 30 ? l.invoice.amt : 0), 0)
-  const oldest = lines.length > 0 ? lines[0].days : null
+  const oldest = lines.length > 0 ? Math.max(...lines.map(l => l.days ?? 0)) : null
 
   return (
     <div style={{ padding: '1.5rem 0', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
@@ -45,7 +54,7 @@ export function CollectView({ projects, onOpen }: { projects: Project[]; onOpen:
       </div>
 
       <div>
-        <div style={sectionLabel}>To collect — invoiced, awaiting payment (oldest first)</div>
+        <div style={sectionLabel}>To collect — invoiced, awaiting payment (by month, then client and week)</div>
         {lines.length === 0
           ? <p style={{ fontSize: 12, color: 'var(--text3)' }}>Nothing awaiting payment.</p>
           : (

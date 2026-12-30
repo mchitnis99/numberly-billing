@@ -23,6 +23,32 @@ export function parseInvoiceDate(raw: string): Date | null {
   return isNaN(d.getTime()) ? null : d
 }
 
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+
+// Position of a project's work week within its month, for ordering weekly billing. Reads a range such
+// as "11/9-11/15/26" from the description, falling back to the first invoice date; 9999 if neither.
+export function weekOrder(p: Project): number {
+  const range = (p.description || '').match(/(\d{1,2})\/(\d{1,2})\s*[-–]\s*\d{1,2}\/\d{1,2}/)
+  let month: number, day: number
+  if (range) {
+    month = +range[1]; day = +range[2]
+  } else {
+    const d = parseInvoiceDate(p.invoices.find(i => i.date)?.date || '')
+    if (!d) return 9999
+    month = d.getMonth() + 1; day = d.getDate()
+  }
+  // A week starting in late December but billed under January sorts before January's weeks.
+  const projectMonth = MONTHS.indexOf(p.month.trim().slice(0, 3)) + 1
+  if (projectMonth > 0 && month - projectMonth > 6) month -= 12
+  return month * 100 + day
+}
+
+// Client name (first line only), then week: used to order projects that share a month.
+export function compareClientWeek(a: Project, b: Project): number {
+  const name = (p: Project) => (p.startup || '').split('\n')[0].trim()
+  return name(a).localeCompare(name(b), undefined, { sensitivity: 'base' }) || weekOrder(a) - weekOrder(b)
+}
+
 function isSentAndUnpaid(inv: Invoice | undefined): inv is Invoice {
   return !!inv && inv.amt > 0 && !inv.paid && !!(inv.date || '').trim()
 }

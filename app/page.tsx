@@ -11,7 +11,7 @@ import { ChartsView } from './components/ChartsView'
 import { AllocationsView } from './components/AllocationsView'
 import { CollectView } from './components/CollectView'
 import { ForecastView } from './components/ForecastView'
-import { pendingInvoiceLines } from './lib/collect'
+import { pendingInvoiceLines, compareClientWeek } from './lib/collect'
 import { ImportUpworkView } from './components/ImportUpworkView'
 import { ImportStripeView } from './components/ImportStripeView'
 
@@ -364,6 +364,8 @@ export default function App() {
       else if (sortKey === 'readyForBilling') { av = a.readyForBilling ? 1 : 0; bv = b.readyForBilling ? 1 : 0 }
       if (av < bv) return sortDir === 'asc' ? -1 : 1
       if (av > bv) return sortDir === 'asc' ? 1 : -1
+      // Within a month: client A–Z, then weekly billing in week order (earliest at the top).
+      if (sortKey === 'month') return compareClientWeek(a, b)
       // Tiebreaker: month desc, then date desc
       const mDiff = monthToNum(b.month) - monthToNum(a.month)
       if (mDiff !== 0) return mDiff
