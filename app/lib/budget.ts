@@ -244,6 +244,17 @@ async function save(id: string, data: unknown): Promise<void> {
   if (error) throw error
 }
 
+// The budget straight from the Google Sheet. 'upload' means the sheet isn't connected yet.
+export async function readBudgetSheet(): Promise<Budget | 'upload' | 'restricted'> {
+  const { data } = await supabase.auth.getSession()
+  const res = await fetch('/api/budget-sheet', { headers: { Authorization: `Bearer ${data.session?.access_token}` } })
+  if (res.status === 403) return 'restricted'
+  const body = await res.json()
+  if (!res.ok) throw new Error(body.error || 'Couldn’t read the Google Sheet')
+  if (body.connected === false) return 'upload'
+  return parseBudgetCSV(Papa.unparse(body.rows))
+}
+
 export const loadBudget = () => load<Budget>(`budget-${BUDGET_YEAR}`)
 export const saveBudget = (b: Budget) => save(`budget-${BUDGET_YEAR}`, b)
 export const loadMercury = () => load<Mercury>(`mercury-${BUDGET_YEAR}`)

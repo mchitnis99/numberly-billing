@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Project, fmt } from '../lib/data'
 import {
   BUDGET_YEAR, MONTHS, Budget, Mercury, assignKey, bankActuals, categorize, serviceActuals,
-  parseBudgetCSV, parseMercuryCSV, loadBudget, saveBudget, loadMercury, saveMercury,
+  parseBudgetCSV, parseMercuryCSV, readBudgetSheet, loadBudget, saveBudget, loadMercury, saveMercury,
 } from '../lib/budget'
 
 // One table row: budget by month, actual by month (null = nothing to compare yet).
@@ -37,16 +37,27 @@ function Delta({ budget, actual, cost }: { budget: number; actual: number | null
 export function BudgetView({ projects }: { projects: Project[] }) {
   const [budget, setBudget] = useState<Budget | null>(null)
   const [mercury, setMercury] = useState<Mercury | null>(null)
+  const [source, setSource] = useState<'sheet' | 'upload' | 'restricted'>('sheet')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [month, setMonth] = useState<number | null>(null)  // null = latest month with bank data
   const [showPayees, setShowPayees] = useState(false)
 
   useEffect(() => {
-    Promise.all([loadBudget(), loadMercury()])
-      .then(([b, m]) => { setBudget(b); setMercury(m) })
-      .catch(err => setError(`Couldn’t load the budget: ${err.message}`))
-      .finally(() => setLoading(false))
+    async function start() {
+      try {
+        const sheet = await readBudgetSheet()
+        if (sheet === 'restricted') { setSource('restricted'); return }
+        setSource(sheet === 'upload' ? 'upload' : 'sheet')
+        setBudget(sheet === 'upload' ? await loadBudget() : sheet)
+        setMercury(await loadMercury())
+      } catch (err) {
+        setError(err instanceof Error ? err.message : (err as { message?: string }).message || 'Couldn’t load the budget')
+      } finally {
+        setLoading(false)
+      }
+    }
+    start()
   }, [])
 
   function upload<T>(parse: (text: string) => T, apply: (parsed: T) => Promise<void>) {
@@ -163,6 +174,8 @@ export function BudgetView({ projects }: { projects: Project[] }) {
 
   if (loading) return <p style={{ fontSize: 12, color: 'var(--text3)', padding: '1.5rem 0' }}>Loading budget…</p>
 
+  if (source === 'restricted') return <p style={{ fontSize: 12, color: 'var(--text2)', padding: '1.5rem 0' }}>The budget is limited to certain people.</p>
+
   const uploadButton = (label: string, onChange: (e: React.ChangeEvent<HTMLInputElement>) => void) => (
     <label className="btn" style={{ cursor: 'pointer' }}>
       {label}
@@ -210,16 +223,16 @@ export function BudgetView({ projects }: { projects: Project[] }) {
             {MONTHS.map((m, i) => <option key={m} value={i}>{m} {BUDGET_YEAR}</option>)}
           </select>
         )}
-        {uploadButton(budget ? 'Update budget (CSV)' : 'Upload budget (CSV)', uploadBudget)}
+        {source === 'upload' && uploadButton(budget ? 'Update budget (CSV)' : 'Upload budget (CSV)', uploadBudget)}
         {budget && uploadButton(mercury ? 'Update Mercury (CSV)' : 'Upload Mercury (CSV)', uploadMercury)}
         <span style={{ fontSize: 11, color: 'var(--text3)' }}>
-          {budget && `Budget uploaded ${day(budget.uploadedAt)}`}
+          {budget && (source === 'sheet' ? 'Budget read live from your Google Sheet' : `Budget uploaded ${day(budget.uploadedAt)}`)}
           {mercury && ` · Mercury through ${day(mercury.txns.reduce((d, t) => t.d > d ? t.d : d, ''))}`}
         </span>
       </div>
       {error && <p style={{ fontSize: 12, color: 'var(--red)', marginBottom: 8 }}>{error}</p>}
 
-      {!budget ? (
+      {!budget ? source === 'upload' && (
         <p style={{ fontSize: 12, color: 'var(--text2)', maxWidth: 560 }}>
           In your Google Sheet, open the <b>Budget {BUDGET_YEAR}</b> tab, choose File → Download → Comma Separated Values, and upload that file here.
         </p>
