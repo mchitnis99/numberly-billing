@@ -34,21 +34,14 @@ function normalizeMonth(m: string): string {
 
 const JUL_2026 = 2026 * 100 + 6
 const Q1_2027_END = 2027 * 100 + 2  // always show through Mar 2027
+const DEC_2026 = 2026 * 100 + 11
 
-// Members paid a fixed monthly amount rather than purely a % of revenue. Their ledger starts at `fromNum`
-// (earlier months were hourly, so they aren't tracked) and shows whether the allocated share each month
-// covers that amount, so any shortfall can be topped up on projects.
-// `soldBy` limits the allocation to projects sold by that person (his share comes only from their sales).
-const FLAT_PAY: Partial<Record<string, { monthly: number; fromNum: number; label: string; soldBy: string; soldByName: string }>> = {
-  A: { monthly: 2500, fromNum: 2027 * 100 + 0, label: 'from Jan 2027', soldBy: 'M', soldByName: 'Monica' },
-}
-
-type MemberKey = 'J' | 'M' | 'G' | 'A'
-const MEMBERS: { key: MemberKey; name: string }[] = [
+type MemberKey = 'J' | 'M' | 'G'
+// `throughNum` ends a ledger: from 2027 Monica and Gaby are on fixed salary + performance bonus, not rev share.
+const MEMBERS: { key: MemberKey; name: string; throughNum?: number }[] = [
   { key: 'J', name: 'John' },
-  { key: 'M', name: 'Monica' },
-  { key: 'G', name: 'Gaby' },
-  { key: 'A', name: 'Altion' },
+  { key: 'M', name: 'Monica', throughNum: DEC_2026 },
+  { key: 'G', name: 'Gaby', throughNum: DEC_2026 },
 ]
 
 type EditState = { member: MemberKey; month: string; field: 'payout' | 'dev' } | null
@@ -82,23 +75,12 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
   }, [])
 
   // Build running ledger rows for all members, starting from opening balance
-  const memberData = useMemo(() => MEMBERS.map(({ key, name }) => {
-    // Flat-pay members start at their own month and run through the latest month that has projects.
-    let months = allMonths
-    const flat = FLAT_PAY[key]
-    if (flat) {
-      const latest = projects.reduce((m, p) => { const { fullYr } = parseYearAndMon(p.month); return fullYr > 0 ? Math.max(m, monthToNum(p.month)) : m }, 0)
-      const now = new Date()
-      const maxNum = Math.max(flat.fromNum, Q1_2027_END, latest, now.getFullYear() * 100 + now.getMonth())
-      months = []
-      for (let n = flat.fromNum; n <= maxNum; n = (n % 100 === 11) ? n + 89 : n + 1) {
-        months.push(MONTH_ORDER[n % 100] + ' ' + Math.floor(n / 100))
-      }
-    }
+  const memberData = useMemo(() => MEMBERS.map(({ key, name, throughNum }) => {
+    const months = throughNum ? allMonths.filter(m => monthToNum(m) <= throughNum) : allMonths
     const openingBalance = payouts.find(p => p.member === key && p.month === 'Opening')?.amount || 0
     let running = openingBalance
     const rows = months.map(month => {
-      const ps = projects.filter(p => normalizeMonth(p.month) === month && (!flat || p.soldBy?.toUpperCase() === flat.soldBy))
+      const ps = projects.filter(p => normalizeMonth(p.month) === month)
       const sales = ps.filter(p => p.soldBy?.toUpperCase() === key).reduce((s, p) => s + p.amount, 0)
       const revShare = ps.reduce((s, p) => s + p.amount * (p.alloc[key] || 0) / 100, 0)
       const cashEarned = ps.reduce((s, p) => s + totalGrossReceived(p) * (p.alloc[key] || 0) / 100, 0)
@@ -109,8 +91,7 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
       const revSharePct = sales > 0 ? revShare / sales * 100 : 0
       const pctCollected = revShare > 0 ? cashEarned / revShare * 100 : 0
       running = balance
-      const monthBooked = ps.reduce((s, p) => s + p.amount, 0)
-      return { month, monthBooked, sales, revShare, revSharePct, cashEarned, devEarning, payout, payAvailable, balance, pctCollected }
+      return { month, sales, revShare, revSharePct, cashEarned, devEarning, payout, payAvailable, balance, pctCollected }
     })
     const totalSales = rows.reduce((s, r) => s + r.sales, 0)
     const totalRevShare = rows.reduce((s, r) => s + r.revShare, 0)
@@ -174,10 +155,6 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
       {memberData.map(({ key, name, rows, openingBalance, totalSales, totalRevShare, totalCashEarned, totalPaidOut, currentBalance }) => {
         const isCollapsed = collapsed.has(key)
         const totalDevEarning = rows.reduce((s, r) => s + r.devEarning, 0)
-        const flatCfg = FLAT_PAY[key]
-        const flatRows = flatCfg ? rows.filter(r => monthToNum(r.month) >= flatCfg.fromNum) : []
-        const flatNeed = flatCfg ? flatCfg.monthly * flatRows.length : 0
-        const flatAlloc = flatRows.reduce((t, r) => t + r.revShare, 0)
         const isEditOpening = editState?.member === key && editState?.month === 'Opening' && editState?.field === 'payout'
         return (
           <div key={key} style={{ border: '0.5px solid var(--border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
@@ -191,78 +168,16 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: ALLOC_COLORS[key], textTransform: 'uppercase', letterSpacing: '0.06em' }}>{name}</span>
-                {flatCfg ? (
-                  <span style={{ fontSize: 11, color: 'var(--text2)' }}>
-                    {fmt(flatNeed)} needed &nbsp;·&nbsp; {fmt(flatAlloc)} allocated &nbsp;·&nbsp;{' '}
-                    <span style={{ color: flatAlloc < flatNeed ? 'var(--amber)' : 'var(--green)', fontWeight: 500 }}>
-                      {flatAlloc < flatNeed ? `${fmt(flatNeed - flatAlloc)} still to allocate` : 'covered'}
-                    </span>
-                  </span>
-                ) : (
                 <span style={{ fontSize: 11, color: 'var(--text2)' }}>
                   {fmt(totalSales)} Sales &nbsp;·&nbsp; {fmt(totalRevShare)} Rev Share &nbsp;·&nbsp; {fmt(totalCashEarned)} Cash Earned &nbsp;·&nbsp; {fmt(totalPaidOut)} Paid Out
                   &nbsp;·&nbsp; <span style={{ color: currentBalance > 0 ? 'var(--amber)' : 'var(--text3)', fontWeight: 500 }}>{fmt(currentBalance)} balance</span>
                 </span>
-                )}
               </div>
               <span style={{ fontSize: 10, color: 'var(--text3)' }}>{isCollapsed ? '▼' : '▲'}</span>
             </div>
 
             {!isCollapsed && (
               <>
-                {/* Flat-pay coverage: does the allocated share cover the fixed monthly amount? */}
-                {FLAT_PAY[key] && (() => {
-                  const cfg = FLAT_PAY[key]!
-                  const cov = rows.filter(r => monthToNum(r.month) >= cfg.fromNum)
-                  if (cov.length === 0) return null
-                  const target = cfg.monthly * cov.length
-                  const alloc = cov.reduce((s, r) => s + r.revShare, 0)
-                  const th: React.CSSProperties = { textAlign: 'right', padding: '4px 10px', fontSize: 10, fontWeight: 600, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '0.04em' }
-                  const td: React.CSSProperties = { textAlign: 'right', padding: '4px 10px', fontSize: 12 }
-                  return (
-                    <div style={{ padding: '10px 14px', borderBottom: '0.5px solid var(--border)', background: 'var(--surface)' }}>
-                      <div style={{ fontSize: 11, color: 'var(--text2)', marginBottom: 6 }}>
-                        <b>Coverage of {fmt(cfg.monthly)}/mo flat pay</b> ({cfg.label}) — allocated share of {cfg.soldByName}'s sales vs. what he needs
-                      </div>
-                      <table style={{ borderCollapse: 'collapse', width: '100%', maxWidth: 760 }}>
-                        <thead>
-                          <tr>
-                            <th style={{ ...th, textAlign: 'left' }}>Month</th>
-                            <th style={th}>Needs</th><th style={th}>Allocated</th><th style={th}>Still to allocate</th>
-                            <th style={th}>Covered</th><th style={th}>{cfg.soldByName}'s sales</th><th style={th}>% of sales to cover</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {cov.map(r => {
-                            const gap = Math.max(0, cfg.monthly - r.revShare)
-                            const covered = r.revShare / cfg.monthly * 100
-                            return (
-                              <tr key={r.month}>
-                                <td style={{ ...td, textAlign: 'left' }}>{r.month}</td>
-                                <td style={td}>{fmt(cfg.monthly)}</td>
-                                <td style={td}>{fmt(r.revShare)}</td>
-                                <td style={{ ...td, fontWeight: 600, color: gap > 0 ? 'var(--amber)' : 'var(--green)' }}>{gap > 0 ? fmt(gap) : '✓ covered'}</td>
-                                <td style={{ ...td, color: 'var(--text2)' }}>{Math.round(Math.min(covered, 999))}%</td>
-                                <td style={{ ...td, color: 'var(--text2)' }}>{fmt(r.monthBooked)}</td>
-                                <td style={{ ...td, color: 'var(--text2)' }}>{r.monthBooked > 0 ? (cfg.monthly / r.monthBooked * 100).toFixed(1) + '%' : '—'}</td>
-                              </tr>
-                            )
-                          })}
-                          <tr>
-                            <td style={{ ...td, textAlign: 'left', fontWeight: 700, borderTop: '0.5px solid var(--border)' }}>Total</td>
-                            <td style={{ ...td, fontWeight: 700, borderTop: '0.5px solid var(--border)' }}>{fmt(target)}</td>
-                            <td style={{ ...td, fontWeight: 700, borderTop: '0.5px solid var(--border)' }}>{fmt(alloc)}</td>
-                            <td style={{ ...td, fontWeight: 700, borderTop: '0.5px solid var(--border)', color: alloc < target ? 'var(--amber)' : 'var(--green)' }}>{alloc < target ? fmt(target - alloc) : '✓ covered'}</td>
-                            <td style={{ ...td, color: 'var(--text2)', borderTop: '0.5px solid var(--border)' }}>{Math.round(alloc / target * 100)}%</td>
-                            <td style={{ borderTop: '0.5px solid var(--border)' }}></td><td style={{ borderTop: '0.5px solid var(--border)' }}></td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  )
-                })()}
-
-                {!FLAT_PAY[key] && (<>
                 {/* Opening Balance row */}
                 <div style={{
                   display: 'flex', alignItems: 'center', gap: 12,
@@ -417,7 +332,6 @@ export function AllocationsView({ projects }: { projects: Project[] }) {
                     </tbody>
                   </table>
                 </div>
-                </>)}
               </>
             )}
           </div>
