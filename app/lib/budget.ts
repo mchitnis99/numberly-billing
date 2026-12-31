@@ -17,6 +17,8 @@ export type Budget = {
   opex: BudgetLine[]
   openingCash: number
   endingCash: BudgetLine
+  priorRevenue: number                 // last year's actual revenue, from the budget tab
+  priorMonthlyRevenue: number[] | null // the same by month, from the sheet's actuals tab
   uploadedAt: string
 }
 export type Txn = { d: string; p: string; a: number }  // ISO date, payee, amount (negative = money out)
@@ -33,7 +35,7 @@ function money(s: string | undefined): number {
 
 const PAYROLL_LABEL = 'Payroll, taxes and bonuses'
 
-export function parseBudgetCSV(text: string): Budget {
+export function parseBudgetCSV(text: string, priorRows?: string[][]): Budget {
   const rows = Papa.parse<string[]>(text, { skipEmptyLines: false }).data
   const wrong = () => new Error(`This doesn't look like the "Budget ${BUDGET_YEAR}" tab. Open that tab, then File → Download → Comma Separated Values.`)
 
@@ -77,7 +79,14 @@ export function parseBudgetCSV(text: string): Budget {
     total: payroll.reduce((s, l) => s + l.total, 0),
   }
 
+  const priorCol = header.indexOf(`${BUDGET_YEAR - 1} actual`)
+  const totalRevenueRow = rows.find(r => (r[0] || '').trim() === 'Total Revenue')
+  const upRate = feeRate(need('Upwork fees'), need('platform Upwork'))
+  const stRate = feeRate(need('Stripe fees'), need('platform Stripe'))
+
   return {
+    priorRevenue: priorCol >= 0 ? money(totalRevenueRow?.[priorCol]) : 0,
+    priorMonthlyRevenue: priorRows ? parsePriorRevenue(priorRows, upRate, stRate) : null,
     services,
     platform: { upwork: need('platform Upwork'), stripe: need('platform Stripe'), bank: need('platform Bank transfers') },
     totalRevenue: need('totalRevenue'),
@@ -89,6 +98,22 @@ export function parseBudgetCSV(text: string): Budget {
     uploadedAt: new Date().toISOString(),
   }
 }
+
+// Share of platform revenue that the budget expects to go in fees.
+const feeRate = (fee: BudgetLine, revenue: BudgetLine) => revenue.total > 0 ? fee.total / revenue.total : 0
+
+// Last year's monthly revenue from the Mercury section of the sheet's actuals tab, with fees added back
+// the same way the budget does it. Columns B to M are January to December.
+function parsePriorRevenue(rows: string[][], upRate: number, stRate: number): number[] | null {
+  const find = (label: string) => rows.find(r => (r[0] || '').trim() === label)
+  const up = find('Upwork payouts'), st = find('Stripe payouts less Stripe debits'), bank = find('Bank transfers from clients')
+  if (!up || !st || !bank) return null
+  return MONTHS.map((_, i) => money(up[i + 1]) / (1 - upRate) + money(st[i + 1]) / (1 - stRate) + money(bank[i + 1]))
+}
+
+// What the budget expects to bill during the year (leaves out collections and timing adjustments).
+export const budgetBilled = (b: Budget) =>
+  b.services.filter(l => !/^(collections|less:)/i.test(l.label)).reduce((s, l) => s + l.total, 0)
 
 // ---------- Mercury CSV ----------
 
@@ -216,9 +241,8 @@ export function bankActuals(mercury: Mercury, budget: Budget): BankActuals {
     else if (!c && t.a < 0) a.uncategorizedOut[m] -= t.a
   }
   // Mercury receives payouts after fees. Gross them up with the fee rates the budget itself uses.
-  const rate = (fee: BudgetLine, rev: BudgetLine) => rev.total > 0 ? fee.total / rev.total : 0
-  const up = rate(budget.upworkFees, budget.platform.upwork)
-  const st = rate(budget.stripeFees, budget.platform.stripe)
+  const up = feeRate(budget.upworkFees, budget.platform.upwork)
+  const st = feeRate(budget.stripeFees, budget.platform.stripe)
   MONTHS.forEach((_, m) => {
     const upGross = a.upwork[m] / (1 - up), stGross = a.stripe[m] / (1 - st)
     a.upworkFees[m] = upGross - a.upwork[m]
@@ -252,7 +276,7 @@ export async function readBudgetSheet(): Promise<Budget | 'upload' | 'restricted
   const body = await res.json()
   if (!res.ok) throw new Error(body.error || 'Couldn’t read the Google Sheet')
   if (body.connected === false) return 'upload'
-  return parseBudgetCSV(Papa.unparse(body.rows))
+  return parseBudgetCSV(Papa.unparse(body.rows), body.prior)
 }
 
 export const loadBudget = () => load<Budget>(`budget-${BUDGET_YEAR}`)

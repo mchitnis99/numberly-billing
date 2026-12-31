@@ -3,8 +3,8 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Project, Invoice, Allocation, paymentStatus, pipelineStatus, totalNetReceived, remainingBalance, invoiceNet, fmt, ALLOC_COLORS, parseCSVRow,
-  fetchProjects, insertProject, insertProjects, upsertProject, deleteProject as deleteProjectRow,
+  Project, Invoice, Allocation, paymentStatus, pipelineStatus, totalNetReceived, remainingBalance, invoiceNet, fmt, ALLOC_COLORS,
+  fetchProjects, insertProject, upsertProject, deleteProject as deleteProjectRow,
 } from './lib/data'
 import { supabase } from './lib/supabase'
 import { AllocBar } from './components/AllocBar'
@@ -13,11 +13,11 @@ import { AllocationsView } from './components/AllocationsView'
 import { CollectView } from './components/CollectView'
 import { BudgetView } from './components/BudgetView'
 import { pendingInvoiceLines, compareClientWeek } from './lib/collect'
-import { ImportUpworkView } from './components/ImportUpworkView'
-import { ImportStripeView } from './components/ImportStripeView'
+import { SummaryCards } from './components/SummaryCards'
+import { useBudget } from './components/useBudget'
 
 type SortKey = 'month' | 'client' | 'amount' | 'balance' | 'status' | 'date' | 'readyForBilling'
-type View = 'active' | 'collect' | 'budget' | 'paid' | 'bad-debt' | 'charts' | 'allocations' | 'import-upwork' | 'import-stripe'
+type View = 'active' | 'collect' | 'budget' | 'paid' | 'bad-debt' | 'charts' | 'allocations'
 
 const DELIVERY_OPTIONS = ['FM','FM Update','PD','BP','Advisory','Bookkeeping','Bookkeeping Setup','Fractional CFO','Custom Tool']
 
@@ -125,6 +125,7 @@ export default function App() {
     window.location.reload()  // drop everything already loaded
   }
 
+  const budgetData = useBudget(!!authed)
   const [projects, setProjects] = useState<Project[]>([])
   const [view, setView] = useState<View>('active')
   const [sortKey, setSortKey] = useState<SortKey>('month')
@@ -132,10 +133,6 @@ export default function App() {
   const [search, setSearch] = useState('')
   const [editCell, setEditCell] = useState<EditCell>(null)
   const [detailId, setDetailId] = useState<number | null>(null)
-  const [showImport, setShowImport] = useState(false)
-  const [importMsg, setImportMsg] = useState('')
-  const [showImportMenu, setShowImportMenu] = useState(false)
-  const importMenuRef = useRef<HTMLDivElement>(null)
   const [showAddRow, setShowAddRow] = useState(false)
   const [stripeLoading, setStripeLoading] = useState<number | null>(null)
   const [stripeMsg, setStripeMsg] = useState<Record<number, { type: 'link' | 'error'; text: string; url?: string }>>({})
@@ -143,7 +140,6 @@ export default function App() {
   const [allocFilter, setAllocFilter] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!authed) return  // the database only answers signed-in members
@@ -168,15 +164,6 @@ export default function App() {
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [authed])
-
-  useEffect(() => {
-    if (!showImportMenu) return
-    function onDocClick(e: MouseEvent) {
-      if (importMenuRef.current && !importMenuRef.current.contains(e.target as Node)) setShowImportMenu(false)
-    }
-    document.addEventListener('mousedown', onDocClick)
-    return () => document.removeEventListener('mousedown', onDocClick)
-  }, [showImportMenu])
 
   // Updates a single project locally and persists just that row to Supabase
   const mutateProject = useCallback((id: number, updater: (p: Project) => Project) => {
@@ -270,80 +257,6 @@ export default function App() {
     }
   }
 
-  function parseCSV(text: string): string[][] {
-    const rows: string[][] = []
-    let cur = ''
-    let inQuotes = false
-    let fields: string[] = []
-
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i]
-      const next = text[i + 1]
-      if (ch === '"') {
-        if (inQuotes && next === '"') { cur += '"'; i++ }
-        else inQuotes = !inQuotes
-      } else if (ch === ',' && !inQuotes) {
-        fields.push(cur.trim())
-        cur = ''
-      } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
-        if (ch === '\r' && next === '\n') i++
-        fields.push(cur.trim())
-        cur = ''
-        if (fields.some(f => f !== '')) rows.push(fields)
-        fields = []
-      } else {
-        cur += ch
-      }
-    }
-    if (fields.length || cur) { fields.push(cur.trim()); if (fields.some(f => f !== '')) rows.push(fields) }
-    return rows
-  }
-
-  function handleCSV(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    const reader = new FileReader()
-    reader.onload = async (ev) => {
-      const text = ev.target?.result as string
-      const rows = parseCSV(text)
-      if (rows.length < 2) { setImportMsg('File appears empty.'); return }
-      const headers = rows[0]
-      let skipped = 0
-      const drafts: Project[] = []
-      for (let i = 1; i < rows.length; i++) {
-        const row = rows[i]
-        const partial = parseCSVRow(headers, row)
-        if (!partial || !partial.startup) { skipped++; continue }
-        drafts.push({ ...emptyProject(0), ...partial } as Project)
-      }
-      try {
-        const created = drafts.length > 0 ? await insertProjects(drafts) : []
-        setProjects(prev => [...prev, ...created])
-        setImportMsg(`Imported ${created.length} rows${skipped > 0 ? `, skipped ${skipped}` : ''}.`)
-      } catch (err) {
-        setImportMsg(`Import failed: ${err instanceof Error ? err.message : String(err)}`)
-      }
-    }
-    reader.readAsText(file)
-  }
-
-  // Only one import panel/view is ever mounted at a time — switching between them via the
-  // dropdown fully closes/unmounts whichever one doesn't apply, rather than just hiding it.
-  function openHistoricImport() {
-    setShowImportMenu(false)
-    setView(v => (v === 'import-upwork' || v === 'import-stripe') ? 'active' : v)
-    setImportMsg('')
-    setShowImport(true)
-  }
-
-  function openImportView(v: 'import-upwork' | 'import-stripe') {
-    setShowImportMenu(false)
-    setShowImport(false)
-    setImportMsg('')
-    if (fileRef.current) fileRef.current.value = ''
-    setView(v)
-  }
-
   // Filtering
   const filtered = useMemo(() => projects.filter(p => {
     const s = search.toLowerCase()
@@ -404,8 +317,6 @@ export default function App() {
   const detail = projects.find(p => p.id === detailId)
 
   // Metrics
-  const totalBooked = projects.reduce((s, p) => s + p.amount, 0)
-  const totalCollected = projects.reduce((s, p) => s + totalNetReceived(p), 0)
   const totalOutstanding = projects.reduce((s, p) => s + remainingBalance(p), 0)
   const readyCount = projects.filter(p => p.readyForBilling).length
   const collectCount = useMemo(() => pendingInvoiceLines(projects).length, [projects])
@@ -545,14 +456,6 @@ export default function App() {
         .nav-view:hover { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.9); }
         .nav-view.active { background: rgba(29,158,117,0.2); color: #fff; font-weight: 500; box-shadow: inset 0 -2px 0 #1D9E75; }
         .nav-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-        .import-menu { position: relative; }
-        .import-menu-dropdown { position: absolute; top: calc(100% + 4px); right: 0; min-width: 190px; background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0,0,0,0.25); z-index: 40; overflow: hidden; padding: 4px; }
-        .import-menu-item { display: block; width: 100%; text-align: left; padding: 7px 10px; font-size: 12px; background: transparent; border: none; border-radius: 6px; color: var(--text); cursor: pointer; font-family: inherit; white-space: nowrap; }
-        .import-menu-item:hover { background: var(--surface2); }
-        .multiselect-dropdown { position: fixed; min-width: 170px; background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0,0,0,0.25); z-index: 100; padding: 4px; display: flex; flex-direction: column; gap: 1px; }
-        .multiselect-option { display: flex; align-items: center; gap: 7px; padding: 6px 8px; font-size: 12px; border-radius: 6px; color: var(--text); cursor: pointer; white-space: nowrap; }
-        .multiselect-option:hover { background: var(--surface2); }
-        .wrap { max-width: 1400px; margin: 0 auto; padding: 0 1.25rem 3rem; }
         .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px,1fr)); gap: 8px; margin: 1rem 0; }
         .metric { background: var(--surface2); border-radius: var(--radius); padding: 0.75rem 1rem; border: 0.5px solid var(--border); }
         .metric-label { font-size: 10px; color: var(--text3); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 3px; }
@@ -634,8 +537,6 @@ export default function App() {
         .pe-label { font-size: 10px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 500; }
         .pe-input { padding: 6px 8px; border: 0.5px solid var(--border2); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: 12px; font-family: inherit; box-sizing: border-box; }
         .pe-input:focus { outline: none; border-color: #1D9E75; }
-        .import-panel { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius-lg); padding: 1.25rem; margin-bottom: 1rem; }
-        .import-steps { font-size: 12px; color: var(--text2); line-height: 1.8; margin-bottom: 1rem; }
         .empty { text-align: center; padding: 3rem; color: var(--text3); font-size: 12px; }
         .paid-yes { color: var(--green); font-weight: 500; }
         .paid-no { color: var(--red); }
@@ -651,16 +552,6 @@ export default function App() {
             ))}
           </div>
           <div className="nav-actions">
-            <div className="import-menu" ref={importMenuRef}>
-              <button className="btn" onClick={() => setShowImportMenu(s => !s)}>⬆ Import ▾</button>
-              {showImportMenu && (
-                <div className="import-menu-dropdown">
-                  <button className="import-menu-item" onClick={openHistoricImport}>Import Historic Data</button>
-                  <button className="import-menu-item" onClick={() => openImportView('import-upwork')}>Import UW</button>
-                  <button className="import-menu-item" onClick={() => openImportView('import-stripe')}>Import Stripe</button>
-                </div>
-              )}
-            </div>
             <button className="btn btn-primary" onClick={addProject}>+ Add project</button>
             <button className="btn" onClick={signOut}>Sign out</button>
           </div>
@@ -668,30 +559,10 @@ export default function App() {
       </nav>
 
       <div className="wrap">
-        <div className="metrics">
-          <div className="metric"><div className="metric-label">Total booked</div><div className="metric-value">{fmt(totalBooked)}</div></div>
-          <div className="metric"><div className="metric-label">Collected (net)</div><div className="metric-value green">{fmt(totalCollected)}</div></div>
-          <div className="metric"><div className="metric-label">Outstanding</div><div className="metric-value amber">{fmt(totalOutstanding)}</div></div>
-          <div className="metric"><div className="metric-label">Ready to bill</div><div className="metric-value amber">{readyCount}</div></div>
-          <div className="metric"><div className="metric-label">Projects</div><div className="metric-value">{projects.length}</div></div>
-        </div>
+        <SummaryCards projects={projects} budget={budgetData.budget} mercury={budgetData.mercury}
+          outstanding={totalOutstanding} readyCount={readyCount} />
 
-        {showImport && (
-          <div className="import-panel">
-            <div style={{ fontWeight: 500, marginBottom: 8 }}>Import from Google Sheets CSV</div>
-            <div className="import-steps">
-              1. In Google Sheets: File → Download → Comma Separated Values (.csv)<br/>
-              2. Upload that file here — columns are matched automatically
-            </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <input ref={fileRef} type="file" accept=".csv" onChange={handleCSV} style={{ fontSize: 12 }} />
-              <button className="btn" onClick={() => { setShowImport(false); setImportMsg('') }}>Close</button>
-            </div>
-            {importMsg && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--green)' }}>{importMsg}</div>}
-          </div>
-        )}
-
-        {view !== 'charts' && view !== 'allocations' && view !== 'collect' && view !== 'budget' && view !== 'import-upwork' && view !== 'import-stripe' && (
+        {view !== 'charts' && view !== 'allocations' && view !== 'collect' && view !== 'budget' && (
         <div className="toolbar">
           <input type="text" placeholder="Search client, contact, month, description..." value={search} onChange={e => setSearch(e.target.value)} />
           <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
@@ -720,9 +591,7 @@ export default function App() {
         {view === 'charts' ? <ChartsView projects={projects} /> :
          view === 'collect' ? <CollectView projects={projects} onOpen={openDetail} /> :
          view === 'allocations' ? <AllocationsView projects={projects} /> :
-         view === 'budget' ? <BudgetView projects={projects} /> :
-         view === 'import-upwork' ? <ImportUpworkView projects={projects} setProjects={setProjects} /> :
-         view === 'import-stripe' ? <ImportStripeView projects={projects} setProjects={setProjects} /> :
+         view === 'budget' ? <BudgetView projects={projects} data={budgetData} /> :
          (<>
         <div className="scroll-hint">↔ Scroll horizontally to see all columns</div>
         <div className="table-wrap">

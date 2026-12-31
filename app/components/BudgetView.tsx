@@ -3,9 +3,10 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Project, fmt } from '../lib/data'
 import {
-  BUDGET_YEAR, MONTHS, Budget, Mercury, assignKey, bankActuals, categorize, serviceActuals,
-  parseBudgetCSV, parseMercuryCSV, readBudgetSheet, loadBudget, saveBudget, loadMercury, saveMercury,
+  BUDGET_YEAR, MONTHS, Budget, assignKey, bankActuals, categorize, serviceActuals,
+  parseBudgetCSV, parseMercuryCSV, saveBudget, saveMercury,
 } from '../lib/budget'
+import { BudgetData } from './useBudget'
 
 // One table row: budget by month, actual by month (null = nothing to compare yet).
 type Row = {
@@ -34,31 +35,15 @@ function Delta({ budget, actual, cost }: { budget: number; actual: number | null
   return <td style={{ color: d < 0 ? 'var(--red)' : d > 0 ? 'var(--green)' : 'var(--text3)' }}>{cell(d)}</td>
 }
 
-export function BudgetView({ projects }: { projects: Project[] }) {
-  const [budget, setBudget] = useState<Budget | null>(null)
-  const [mercury, setMercury] = useState<Mercury | null>(null)
-  const [source, setSource] = useState<'sheet' | 'upload' | 'restricted'>('sheet')
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+export function BudgetView({ projects, data }: { projects: Project[]; data: BudgetData }) {
+  const { budget, mercury, source, loading, setBudget, setMercury, reload } = data
+  const [uploadError, setError] = useState('')
+  const error = uploadError || data.error
+  const [view, setView] = useState<'month' | 'year'>('month')
   const [month, setMonth] = useState<number | null>(null)  // null = latest month with bank data
   const [showPayees, setShowPayees] = useState(false)
 
-  useEffect(() => {
-    async function start() {
-      try {
-        const sheet = await readBudgetSheet()
-        if (sheet === 'restricted') { setSource('restricted'); return }
-        setSource(sheet === 'upload' ? 'upload' : 'sheet')
-        setBudget(sheet === 'upload' ? await loadBudget() : sheet)
-        setMercury(await loadMercury())
-      } catch (err) {
-        setError(err instanceof Error ? err.message : (err as { message?: string }).message || 'Couldn’t load the budget')
-      } finally {
-        setLoading(false)
-      }
-    }
-    start()
-  }, [])
+  useEffect(() => { reload() }, [reload])  // pick up sheet edits each time the tab is opened
 
   function upload<T>(parse: (text: string) => T, apply: (parsed: T) => Promise<void>) {
     return async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -172,6 +157,23 @@ export function BudgetView({ projects }: { projects: Project[] }) {
   }, [budget, mercury])
   const unknown = payees.filter(p => !p.category)
 
+  // Full-year view: actuals for finished months that have bank data, budget for the rest.
+  const now = new Date()
+  const finished = now.getFullYear() > BUDGET_YEAR ? 12 : now.getFullYear() === BUDGET_YEAR ? now.getMonth() : 0
+  const bankMonths = new Set(mercury?.txns.map(t => +t.d.slice(5, 7) - 1))
+  const closed = MONTHS.map((_, i) => i < finished && bankMonths.has(i))
+  const lastClosed = closed.lastIndexOf(true)
+  const rolling = (r: Row) => MONTHS.map((_, i) => {
+    if (closed[i]) return r.actual[i] ?? 0
+    // Cash carries forward from the last real balance, moving as the budget says it will.
+    if (r.balance && lastClosed >= 0 && i > lastClosed) return (r.actual[lastClosed] ?? 0) + r.budget[i] - r.budget[lastClosed]
+    return r.budget[i]
+  })
+  const plain = (n: number) => {
+    const v = Math.round(n)
+    return v === 0 ? '–' : v < 0 ? `(${Math.abs(v).toLocaleString('en-US')})` : v.toLocaleString('en-US')
+  }
+
   if (loading) return <p style={{ fontSize: 12, color: 'var(--text3)', padding: '1.5rem 0' }}>Loading budget…</p>
 
   if (source === 'restricted') return <p style={{ fontSize: 12, color: 'var(--text2)', padding: '1.5rem 0' }}>The budget is limited to certain people.</p>
@@ -215,10 +217,16 @@ export function BudgetView({ projects }: { projects: Project[] }) {
         .budget-table .name { text-align: left; white-space: normal; }
         .budget-table tr.total td { font-weight: 700; background: var(--surface2); }
         .budget-table tr.section td { text-align: left; font-weight: 600; padding-top: 14px; }
+        .budget-table.year { font-size: 11px; }
+        .budget-table.year th, .budget-table.year td { padding: 4px 4px; }
+        .budget-table .actual { background: rgba(55, 138, 221, 0.14); }
       `}</style>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
-        {budget && (
+        {budget && (['month', 'year'] as const).map(v => (
+          <button key={v} className={`btn ${view === v ? 'btn-primary' : ''}`} onClick={() => setView(v)}>{v === 'month' ? 'Month & YTD' : 'Full year'}</button>
+        ))}
+        {budget && view === 'month' && (
           <select value={sel} onChange={e => setMonth(+e.target.value)} style={{ fontSize: 12, fontFamily: 'inherit', padding: '4px 8px' }}>
             {MONTHS.map((m, i) => <option key={m} value={i}>{m} {BUDGET_YEAR}</option>)}
           </select>
@@ -245,6 +253,43 @@ export function BudgetView({ projects }: { projects: Project[] }) {
             </div>
           )}
 
+          {view === 'year' ? (
+            <>
+              <p style={{ fontSize: 11, color: 'var(--text3)', margin: '0 0 6px' }}>
+                {lastClosed < 0 ? 'Budget by month. Shaded actuals replace it as months finish and you upload Mercury.' : 'Shaded months are actuals; the rest are budget.'}
+              </p>
+              <div style={{ overflowX: 'auto' }}>
+                <table className="budget-table year">
+                  <thead>
+                    <tr>
+                      <th className="name">{BUDGET_YEAR}</th>
+                      {MONTHS.map((m, i) => <th key={m} className={closed[i] ? 'actual' : undefined}>{m}</th>)}
+                      <th>{lastClosed < 0 ? 'Budget' : 'Forecast'}</th>
+                      {lastClosed >= 0 && <th>Budget</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sections.map((s, i) => (
+                      <Fragment key={i}>
+                        {s.title && <tr className="section"><td colSpan={lastClosed < 0 ? 14 : 15}>{s.title}</td></tr>}
+                        {s.rows.map(r => {
+                          const values = rolling(r)
+                          return (
+                            <tr key={r.label} className={r.total ? 'total' : undefined}>
+                              <td className="name">{r.label}</td>
+                              {values.map((n, j) => <td key={j} className={closed[j] ? 'actual' : undefined}>{plain(n)}</td>)}
+                              <td><b>{plain(r.balance ? values[11] : sum(values))}</b></td>
+                              {lastClosed >= 0 && <td>{plain(r.full)}</td>}
+                            </tr>
+                          )
+                        })}
+                      </Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
           <table className="budget-table">
             <thead>
               <tr>
@@ -282,6 +327,7 @@ export function BudgetView({ projects }: { projects: Project[] }) {
               ))}
             </tbody>
           </table>
+          )}
 
           {payees.length > 0 && (
             <div style={{ marginTop: 12 }}>
