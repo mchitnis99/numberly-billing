@@ -456,6 +456,10 @@ export default function App() {
         .nav-view:hover { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.9); }
         .nav-view.active { background: rgba(29,158,117,0.2); color: #fff; font-weight: 500; box-shadow: inset 0 -2px 0 #1D9E75; }
         .nav-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+        .multiselect-dropdown { position: fixed; min-width: 170px; background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0,0,0,0.25); z-index: 100; padding: 4px; display: flex; flex-direction: column; gap: 1px; }
+        .multiselect-option { display: flex; align-items: center; gap: 7px; padding: 6px 8px; font-size: 12px; border-radius: 6px; color: var(--text); cursor: pointer; white-space: nowrap; }
+        .multiselect-option:hover { background: var(--surface2); }
+        .wrap { max-width: 1400px; margin: 0 auto; padding: 0 1.25rem 3rem; }
         .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px,1fr)); gap: 8px; margin: 1rem 0; }
         .metric { background: var(--surface2); border-radius: var(--radius); padding: 0.75rem 1rem; border: 0.5px solid var(--border); }
         .metric-label { font-size: 10px; color: var(--text3); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 3px; }

@@ -257,11 +257,39 @@ export function ChartsView({ projects }: { projects: Project[] }) {
     <div style={{ padding: '1.5rem 0', display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
 
       <div>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
+          <div style={sectionLabel}>Delivery Types — 2025 vs 2026</div>
+          {(['count', 'amount'] as const).map(v => (
+            <button key={v} className={`btn ${compareBy === v ? 'btn-primary' : ''}`} style={{ fontSize: 11, padding: '2px 10px' }} onClick={() => setCompareBy(v)}>
+              {v === 'count' ? 'Deals' : 'Booked $'}
+            </button>
+          ))}
+        </div>
+        <ResponsiveContainer width="100%" height={comparison.length * 46 + 50}>
+          <BarChart layout="vertical" data={comparison} margin={{ top: 0, right: 64, bottom: 0, left: 8 }} barGap={2} barCategoryGap="24%">
+            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border)" />
+            <XAxis type="number" tickFormatter={compareBy === 'count' ? String : tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
+            <YAxis type="category" dataKey="type" width={110} tick={{ fontSize: 11, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
+            <Tooltip formatter={(v) => compareFmt(v)} cursor={{ fill: 'rgba(255,255,255,0.04)' }} contentStyle={darkTooltip} />
+            <Legend verticalAlign="top" align="left" wrapperStyle={{ fontSize: 11, paddingBottom: 8 }} formatter={(v) => <span style={{ color: 'var(--text2)' }}>{v}</span>} />
+            {([['2025', '#888780'], ['2026', '#3987e5']] as const).map(([year, color]) => (
+              <Bar key={year} dataKey={year} fill={color} radius={[0, 4, 4, 0]} isAnimationActive={false}>
+                <LabelList dataKey={year} position="right" formatter={compareFmt} style={{ fontSize: 10, fill: 'var(--text2)' }} />
+              </Bar>
+            ))}
+          </BarChart>
+        </ResponsiveContainer>
+        <p style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6 }}>
+          A project with more than one delivery type counts once under each; its dollar amount is split between them.
+        </p>
+      </div>
+
+      <div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem', alignItems: 'start' }}>
           <div>
             <div style={sectionLabel}>Monthly Booked vs Collected</div>
             <ResponsiveContainer width="100%" height={280}>
-              <BarChart data={monthlyChartData} margin={{ top: 4, right: 16, bottom: 52, left: 56 }} barGap={2} barCategoryGap="30%">
+              <BarChart data={monthlyChartData} margin={{ top: 4, right: 16, bottom: 52, left: 8 }} barGap={2} barCategoryGap="30%">
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
                 <XAxis dataKey="month" angle={-45} textAnchor="end" tick={{ fontSize: 10, fill: 'var(--text2)' }} interval={0} />
                 <YAxis tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
@@ -279,7 +307,7 @@ export function ChartsView({ projects }: { projects: Project[] }) {
               ? <p style={{ fontSize: 12, color: 'var(--text3)' }}>No data yet.</p>
               : (
                 <ResponsiveContainer width="100%" height={280}>
-                  <BarChart data={topClients} margin={{ top: 4, right: 16, bottom: 52, left: 56 }} barCategoryGap="30%">
+                  <BarChart data={topClients} margin={{ top: 4, right: 16, bottom: 52, left: 8 }} barCategoryGap="30%">
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
                     <XAxis dataKey="client" angle={-45} textAnchor="end" tick={{ fontSize: 10, fill: 'var(--text2)' }} interval={0} />
                     <YAxis tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
@@ -357,7 +385,7 @@ export function ChartsView({ projects }: { projects: Project[] }) {
         <div>
           <div style={sectionLabel}>Annual Booked — 2025 vs 2026</div>
           <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={annualData} margin={{ top: 4, right: 16, bottom: 8, left: 56 }}>
+            <BarChart data={annualData} margin={{ top: 4, right: 16, bottom: 8, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
               <XAxis dataKey="year" tick={{ fontSize: 11, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
               <YAxis tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
@@ -369,7 +397,7 @@ export function ChartsView({ projects }: { projects: Project[] }) {
         <div>
           <div style={sectionLabel}>Annual Collected — 2025 vs 2026</div>
           <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={annualData} margin={{ top: 4, right: 16, bottom: 8, left: 56 }}>
+            <BarChart data={annualData} margin={{ top: 4, right: 16, bottom: 8, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
               <XAxis dataKey="year" tick={{ fontSize: 11, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
               <YAxis tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
@@ -386,7 +414,7 @@ export function ChartsView({ projects }: { projects: Project[] }) {
           ? <p style={{ fontSize: 12, color: 'var(--text3)' }}>No 2026 data yet.</p>
           : (
             <ResponsiveContainer width="100%" height={280}>
-              <BarChart data={deliveryData} margin={{ top: 4, right: 16, bottom: 8, left: 56 }}>
+              <BarChart data={deliveryData} margin={{ top: 4, right: 16, bottom: 8, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
                 <XAxis dataKey="month" tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
                 <YAxis tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
@@ -407,34 +435,6 @@ export function ChartsView({ projects }: { projects: Project[] }) {
               </BarChart>
             </ResponsiveContainer>
           )}
-      </div>
-
-      <div>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
-          <div style={sectionLabel}>Delivery Types — 2025 vs 2026</div>
-          {(['count', 'amount'] as const).map(v => (
-            <button key={v} className={`btn ${compareBy === v ? 'btn-primary' : ''}`} style={{ fontSize: 11, padding: '2px 10px' }} onClick={() => setCompareBy(v)}>
-              {v === 'count' ? 'Deals' : 'Booked $'}
-            </button>
-          ))}
-        </div>
-        <ResponsiveContainer width="100%" height={comparison.length * 46 + 50}>
-          <BarChart layout="vertical" data={comparison} margin={{ top: 0, right: 64, bottom: 0, left: 8 }} barGap={2} barCategoryGap="24%">
-            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border)" />
-            <XAxis type="number" tickFormatter={compareBy === 'count' ? String : tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
-            <YAxis type="category" dataKey="type" width={110} tick={{ fontSize: 11, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
-            <Tooltip formatter={(v) => compareFmt(v)} cursor={{ fill: 'rgba(255,255,255,0.04)' }} contentStyle={darkTooltip} />
-            <Legend verticalAlign="top" align="left" wrapperStyle={{ fontSize: 11, paddingBottom: 8 }} formatter={(v) => <span style={{ color: 'var(--text2)' }}>{v}</span>} />
-            {([['2025', '#888780'], ['2026', '#3987e5']] as const).map(([year, color]) => (
-              <Bar key={year} dataKey={year} fill={color} radius={[0, 4, 4, 0]} isAnimationActive={false}>
-                <LabelList dataKey={year} position="right" formatter={compareFmt} style={{ fontSize: 10, fill: 'var(--text2)' }} />
-              </Bar>
-            ))}
-          </BarChart>
-        </ResponsiveContainer>
-        <p style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6 }}>
-          A project with more than one delivery type counts once under each; its dollar amount is split between them.
-        </p>
       </div>
 
     </div>

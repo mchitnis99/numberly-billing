@@ -217,6 +217,7 @@ export function BudgetView({ projects, data }: { projects: Project[]; data: Budg
         .budget-table .name { text-align: left; white-space: normal; }
         .budget-table tr.total td { font-weight: 700; background: var(--surface2); }
         .budget-table tr.section td { text-align: left; font-weight: 600; padding-top: 14px; }
+        .budget-table.month { max-width: 920px; }
         .budget-table.year { font-size: 11px; }
         .budget-table.year th, .budget-table.year td { padding: 4px 4px; }
         .budget-table .actual { background: rgba(55, 138, 221, 0.14); }
@@ -290,7 +291,7 @@ export function BudgetView({ projects, data }: { projects: Project[]; data: Budg
               </div>
             </>
           ) : (
-          <table className="budget-table">
+          <table className="budget-table month">
             <thead>
               <tr>
                 <th className="name">{BUDGET_YEAR}</th>
