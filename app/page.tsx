@@ -559,7 +559,7 @@ export default function App() {
       </nav>
 
       <div className="wrap">
-        <SummaryCards projects={projects} budget={budgetData.budget} mercury={budgetData.mercury}
+        <SummaryCards projects={projects} budget={budgetData.budget}
           outstanding={totalOutstanding} readyCount={readyCount} />
 
         {view !== 'charts' && view !== 'allocations' && view !== 'collect' && view !== 'budget' && (

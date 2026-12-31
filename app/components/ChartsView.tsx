@@ -1,7 +1,8 @@
 'use client'
 
+import { useState } from 'react'
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
+  BarChart, Bar, LabelList, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from 'recharts'
 import { Project, totalNetReceived, fmt } from '../lib/data'
 
@@ -70,7 +71,16 @@ const darkTooltip: React.CSSProperties = {
   backgroundColor: '#1a2744', border: '1px solid #2a3a5c', borderRadius: 6, color: '#f0f0ec', fontSize: 12,
 }
 
+const TOTALS_ONLY_KEY = 'nb_kpi_totals_only'
+
 export function ChartsView({ projects }: { projects: Project[] }) {
+  const [totalsOnly, setTotalsOnly] = useState(() => localStorage.getItem(TOTALS_ONLY_KEY) === 'true')
+  const [compareBy, setCompareBy] = useState<'count' | 'amount'>('count')
+  function toggleMonths() {
+    localStorage.setItem(TOTALS_ONLY_KEY, String(!totalsOnly))
+    setTotalsOnly(!totalsOnly)
+  }
+
   // Monthly booked vs collected — all months with data, sorted chronologically
   const monthMap: Record<string, { Booked: number; Collected: number; byMember: Record<MemberKey, number> }> = {}
   projects.forEach(p => {
@@ -87,7 +97,9 @@ export function ChartsView({ projects }: { projects: Project[] }) {
     .sort((a, b) => monthToNum(a.month) - monthToNum(b.month))
 
   const months2025 = monthlyData.filter(r => monthToNum(r.month) < 2026 * 100)
-  const months2026 = monthlyData.filter(r => monthToNum(r.month) >= 2026 * 100)
+  const sinceJan2026 = monthlyData.filter(r => monthToNum(r.month) >= 2026 * 100)
+  // The table and its totals stop at Dec 2026; 2027 is tracked on the Budget tab.
+  const months2026 = sinceJan2026.filter(r => monthToNum(r.month) < 2027 * 100)
 
   const sumRows = (rows: typeof monthlyData) => rows.reduce((acc, r) => {
     acc.Booked += r.Booked
@@ -104,7 +116,7 @@ export function ChartsView({ projects }: { projects: Project[] }) {
   // Chart: 2025 months collapse into a single "2025 Avg" bar (no Collected bar), 2026 stays monthly, chronological
   const monthlyChartData = [
     ...(months2025.length > 0 ? [{ month: '2025 Avg', Booked: sum2025.Booked / 12, Collected: null as number | null }] : []),
-    ...months2026.map(r => ({ month: r.month, Booked: r.Booked, Collected: r.Collected as number | null })),
+    ...sinceJan2026.map(r => ({ month: r.month, Booked: r.Booked, Collected: r.Collected as number | null })),
   ]
 
   // Table: 2026 months descending (most recent first), then a single "2025 Avg" row, then totals
@@ -183,7 +195,7 @@ export function ChartsView({ projects }: { projects: Project[] }) {
   // string falling through to "Other" because it doesn't exactly match a single known value.
   function normalizeDelivery(raw: string | undefined): string[] {
     const parts = (raw ?? '').split(',').map(s => s.trim()).filter(Boolean)
-    const types = parts.map(d => ['PD', 'Pitch Deck', 'BP', 'Business Plan'].includes(d) ? DECKS : KNOWN_DELIVERIES.includes(d) ? d : 'Other')
+    const types = parts.map(d => ['PD', 'Pitch Deck', 'Deck', 'BP', 'Business Plan'].includes(d) ? DECKS : KNOWN_DELIVERIES.includes(d) ? d : 'Other')
     // A project with both a deck and a business plan is one Decks / BP item, not two.
     return [...new Set(types)]
   }
@@ -207,25 +219,23 @@ export function ChartsView({ projects }: { projects: Project[] }) {
     return row
   })
 
-  // Deal count by delivery type. A multi-type project counts once in each type it includes, so a row
-  // can add up to more than its Projects figure (which counts each project once).
-  const deliveryCounts = MONTHS.map(m => {
-    const month = m + ' 2026'
-    const counts: Record<string, number> = {}
-    deliveries.forEach(d => { counts[d] = 0 })
-    let projectsInMonth = 0
-    projects.filter(p => normalizeMonth(p.month) === month).forEach(p => {
-      const types = [...new Set(normalizeDelivery(p.delivery))]
-      if (types.length === 0) return
-      projectsInMonth++
-      types.forEach(d => { counts[d] += 1 })
+  // Delivery types side by side, 2025 vs 2026. A multi-type project counts once under each type;
+  // its booked amount is split between them.
+  const byType = new Map<string, { type: string; '2025': number; '2026': number }>()
+  projects.forEach(p => {
+    const year = extractYear(p.month)
+    if (year !== '2025' && year !== '2026') return
+    const types = normalizeDelivery(p.delivery)
+    types.forEach(type => {
+      const row = byType.get(type) || { type, '2025': 0, '2026': 0 }
+      row[year] += compareBy === 'count' ? 1 : p.amount / types.length
+      byType.set(type, row)
     })
-    return { month: m, counts, projects: projectsInMonth }
   })
-  const deliveryCountTotals = {
-    counts: Object.fromEntries(deliveries.map(d => [d, deliveryCounts.reduce((t, r) => t + r.counts[d], 0)])) as Record<string, number>,
-    projects: deliveryCounts.reduce((t, r) => t + r.projects, 0),
-  }
+  // Biggest in 2026 first, with the catch-all last.
+  const comparison = [...byType.values()].sort((a, b) =>
+    Number(a.type === 'Other') - Number(b.type === 'Other') || b['2026'] - a['2026'] || b['2025'] - a['2025'])
+  const compareFmt = (v: unknown) => compareBy === 'count' ? String(v) : fmt(Number(v))
 
   // Top clients by lifetime billing (Booked Amount), across all months/years. Some startup names
   // carry a trailing address/newline (e.g. "Night & Day Drinks Group Ltd\n71-75 Shelton Street...")
@@ -281,7 +291,10 @@ export function ChartsView({ projects }: { projects: Project[] }) {
           </div>
         </div>
 
-        <div className="table-wrap" style={{ marginTop: '1rem' }}>
+        <button className="btn" style={{ marginTop: '1rem' }} onClick={toggleMonths}>
+          {totalsOnly ? '▸ Show months' : '▾ Totals only'}
+        </button>
+        <div className="table-wrap" style={{ marginTop: 8 }}>
           <table style={{ minWidth: 'auto', tableLayout: 'auto' }}>
             <thead>
               <tr>
@@ -296,7 +309,7 @@ export function ChartsView({ projects }: { projects: Project[] }) {
               </tr>
             </thead>
             <tbody>
-              {tableRows.length === 0
+              {totalsOnly ? null : tableRows.length === 0
                 ? <tr><td colSpan={8}>No data</td></tr>
                 : tableRows.map(row => {
                   const pending = row.Collected !== null ? row.Booked - row.Collected : null
@@ -394,49 +407,34 @@ export function ChartsView({ projects }: { projects: Project[] }) {
               </BarChart>
             </ResponsiveContainer>
           )}
+      </div>
 
-        {deliveries.length > 0 && (
-          <>
-            <div style={{ ...sectionLabel, marginTop: '1.25rem' }}>2026 Deals by Delivery Type (count)</div>
-            <div className="table-wrap">
-              <table style={{ minWidth: 'auto', tableLayout: 'auto' }}>
-                <thead>
-                  <tr>
-                    <th>Month</th>
-                    {deliveries.map((d, i) => (
-                      <th key={d} style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, marginRight: 5, background: DELIVERY_COLORS[d] || FALLBACK_COLORS[i % FALLBACK_COLORS.length] }} />
-                        {d}
-                      </th>
-                    ))}
-                    <th style={{ textAlign: 'right' }} title="Each project counted once, however many delivery types it has">Projects</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {deliveryCounts.map(r => (
-                    <tr key={r.month}>
-                      <td>{r.month}</td>
-                      {deliveries.map(d => (
-                        <td key={d} className="amt" style={{ textAlign: 'right', color: r.counts[d] ? undefined : 'var(--text3)' }}>{r.counts[d] || '—'}</td>
-                      ))}
-                      <td className="amt" style={{ textAlign: 'right', fontWeight: 600 }}>{r.projects || '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <td style={{ fontWeight: 600 }}>2026 total</td>
-                    {deliveries.map(d => <td key={d} className="amt" style={{ textAlign: 'right', fontWeight: 600 }}>{deliveryCountTotals.counts[d]}</td>)}
-                    <td className="amt" style={{ textAlign: 'right', fontWeight: 600 }}>{deliveryCountTotals.projects}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-            <p style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6 }}>
-              A project with more than one delivery type counts once under each, so the types can add up to more than Projects.
-            </p>
-          </>
-        )}
+      <div>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
+          <div style={sectionLabel}>Delivery Types — 2025 vs 2026</div>
+          {(['count', 'amount'] as const).map(v => (
+            <button key={v} className={`btn ${compareBy === v ? 'btn-primary' : ''}`} style={{ fontSize: 11, padding: '2px 10px' }} onClick={() => setCompareBy(v)}>
+              {v === 'count' ? 'Deals' : 'Booked $'}
+            </button>
+          ))}
+        </div>
+        <ResponsiveContainer width="100%" height={comparison.length * 46 + 50}>
+          <BarChart layout="vertical" data={comparison} margin={{ top: 0, right: 64, bottom: 0, left: 8 }} barGap={2} barCategoryGap="24%">
+            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border)" />
+            <XAxis type="number" tickFormatter={compareBy === 'count' ? String : tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
+            <YAxis type="category" dataKey="type" width={110} tick={{ fontSize: 11, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
+            <Tooltip formatter={(v) => compareFmt(v)} cursor={{ fill: 'rgba(255,255,255,0.04)' }} contentStyle={darkTooltip} />
+            <Legend verticalAlign="top" align="left" wrapperStyle={{ fontSize: 11, paddingBottom: 8 }} formatter={(v) => <span style={{ color: 'var(--text2)' }}>{v}</span>} />
+            {([['2025', '#888780'], ['2026', '#3987e5']] as const).map(([year, color]) => (
+              <Bar key={year} dataKey={year} fill={color} radius={[0, 4, 4, 0]} isAnimationActive={false}>
+                <LabelList dataKey={year} position="right" formatter={compareFmt} style={{ fontSize: 10, fill: 'var(--text2)' }} />
+              </Bar>
+            ))}
+          </BarChart>
+        </ResponsiveContainer>
+        <p style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6 }}>
+          A project with more than one delivery type counts once under each; its dollar amount is split between them.
+        </p>
       </div>
 
     </div>

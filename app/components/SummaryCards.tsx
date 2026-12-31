@@ -1,7 +1,8 @@
 'use client'
 
+import { ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import { Project, fmt } from '../lib/data'
-import { BUDGET_YEAR, MONTHS, Budget, Mercury, bankActuals, budgetBilled } from '../lib/budget'
+import { BUDGET_YEAR, MONTHS, Budget, budgetBilled, budgetBilledByMonth } from '../lib/budget'
 
 const PRIOR = BUDGET_YEAR - 1
 const sum = (ns: number[]) => ns.reduce((s, n) => s + n, 0)
@@ -50,10 +51,45 @@ function Comparison({ label, rows, count }: {
   )
 }
 
-export function SummaryCards({ projects, budget, mercury, outstanding, readyCount }: {
+// Booked month by month: last year, this year so far, and what the budget expects.
+function BookedChart({ projects, budget }: { projects: Project[]; budget: Budget | null }) {
+  const current = String(BUDGET_YEAR), prior = String(PRIOR)
+  const plan = budget ? budgetBilledByMonth(budget) : null
+  const amount = (year: number, month: number) =>
+    sum(projectsIn(projects, year, month + 1).filter(p => p.month.startsWith(MONTHS[month])).map(p => p.amount))
+  const data = MONTHS.map((month, i) => ({
+    month, [prior]: amount(PRIOR, i), [current]: amount(BUDGET_YEAR, i), Budget: plan ? plan[i] : undefined,
+  }))
+  const key = (color: string, label: string, line?: boolean) => (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      <span style={{ width: 8, height: line ? 2 : 8, borderRadius: 2, background: color }} />{label}
+    </span>
+  )
+  return (
+    <div className="metric" style={{ padding: '0.6rem 0.7rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 10, color: 'var(--text2)' }}>
+        <span className="metric-label">Booked by month</span>
+        <span style={{ display: 'flex', gap: 8, whiteSpace: 'nowrap' }}>
+          {key('#888780', prior)}{key('#3987e5', current)}{plan && key('#d95926', 'Budget', true)}
+        </span>
+      </div>
+      <ResponsiveContainer width="100%" height={86}>
+        <ComposedChart data={data} margin={{ top: 4, right: 0, bottom: 0, left: 0 }} barGap={1} barCategoryGap="18%">
+          <XAxis dataKey="month" interval={0} tick={{ fontSize: 9, fill: 'var(--text3)' }} tickLine={false} axisLine={{ stroke: 'var(--border)' }} height={16} />
+          <YAxis width={34} tickCount={3} tickFormatter={(v: number) => v >= 1000 ? `$${Math.round(v / 1000)}k` : `$${v}`} tick={{ fontSize: 9, fill: 'var(--text3)' }} tickLine={false} axisLine={false} />
+          <Tooltip formatter={(v) => fmt(Number(v))} contentStyle={{ fontSize: 11, background: 'var(--surface)', border: '0.5px solid var(--border)', borderRadius: 6 }} cursor={{ fill: 'rgba(128,128,128,0.12)' }} />
+          <Bar dataKey={prior} fill="#888780" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+          <Bar dataKey={current} fill="#3987e5" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+          {plan && <Line dataKey="Budget" stroke="#d95926" strokeWidth={2} dot={false} isAnimationActive={false} />}
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  )
+}
+
+export function SummaryCards({ projects, budget, outstanding, readyCount }: {
   projects: Project[]
   budget: Budget | null
-  mercury: Mercury | null
   outstanding: number
   readyCount: number
 }) {
@@ -66,12 +102,6 @@ export function SummaryCards({ projects, budget, mercury, outstanding, readyCoun
   const booked = (year: number, months: number) => sum(projectsIn(projects, year, months).map(p => p.amount))
   const count = (year: number, months: number) => projectsIn(projects, year, months).length
 
-  const bank = budget && mercury ? bankActuals(mercury, budget) : null
-  const collectedNow = bank && bank.hasData.slice(0, through).some(Boolean)
-    ? sum(MONTHS.slice(0, through).map((_, i) => bank.upwork[i] + bank.stripe[i] + bank.bank[i]))
-    : null
-  const collectedPrior = budget?.priorMonthlyRevenue ? sum(budget.priorMonthlyRevenue.slice(0, through)) : null
-
   return (
     <div className="summary-cards">
       <style>{`
@@ -82,10 +112,7 @@ export function SummaryCards({ projects, budget, mercury, outstanding, readyCoun
         { name: ytd, current: booked(BUDGET_YEAR, through), prior: booked(PRIOR, through) },
         { name: full, current: budget ? budgetBilled(budget) : null, prior: booked(PRIOR, 12), note: `${BUDGET_YEAR} budget` },
       ]} />
-      <Comparison label="Collected (before fees)" rows={[
-        { name: ytd, current: collectedNow, prior: collectedPrior, note: 'From your Mercury upload' },
-        { name: full, current: budget ? budget.totalRevenue.total : null, prior: budget?.priorRevenue || null, note: `${BUDGET_YEAR} budget` },
-      ]} />
+      <BookedChart projects={projects} budget={budget} />
       <Comparison label="Projects" count rows={[
         { name: ytd, current: count(BUDGET_YEAR, through), prior: count(PRIOR, through) },
         { name: full, current: null, prior: count(PRIOR, 12), note: 'No budget for project counts' },

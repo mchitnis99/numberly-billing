@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     const res = await fetch(`${url}?key=${encodeURIComponent(key)}`, { cache: 'no-store' })
     const body = await res.json()
     if (!body.rows) throw new Error(body.error || 'no rows')
-    return NextResponse.json({ rows: body.rows, prior: body.prior })
+    return NextResponse.json({ rows: body.rows })
   } catch (err) {
     const reason = err instanceof SyntaxError
       ? 'Google did not return the budget. Check that the script is deployed with access set to "Anyone".'
