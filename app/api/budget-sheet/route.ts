@@ -15,8 +15,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'The budget is limited to certain people' }, { status: 403 })
   }
 
-  const url = process.env.BUDGET_SHEET_URL
-  const key = process.env.BUDGET_SHEET_KEY
+  const url = process.env.BUDGET_SHEET_URL?.trim()
+  const key = process.env.BUDGET_SHEET_KEY?.trim()
   if (!url || !key) return NextResponse.json({ connected: false })
 
   try {
