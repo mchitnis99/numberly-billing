@@ -6,6 +6,7 @@ import {
   Project, Invoice, Allocation, paymentStatus, pipelineStatus, totalNetReceived, remainingBalance, invoiceNet, fmt, ALLOC_COLORS, parseCSVRow,
   fetchProjects, insertProject, insertProjects, upsertProject, deleteProject as deleteProjectRow,
 } from './lib/data'
+import { supabase } from './lib/supabase'
 import { AllocBar } from './components/AllocBar'
 import { ChartsView } from './components/ChartsView'
 import { AllocationsView } from './components/AllocationsView'
@@ -62,20 +63,28 @@ function emptyProject(id: number): Project {
 
 type EditCell = { id: number; field: string } | null
 
-function AuthGate({ onAuth }: { onAuth: () => void }) {
+function AuthGate() {
+  const [email, setEmail] = useState('')
   const [pwInput, setPwInput] = useState('')
-  const [pwError, setPwError] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
 
-  function submitPassword(e: React.FormEvent) {
+  async function signIn(e: React.FormEvent) {
     e.preventDefault()
-    const expected = process.env.NEXT_PUBLIC_APP_PASSWORD
-    if (pwInput === expected) {
-      sessionStorage.setItem('nb_auth', 'true')
-      onAuth()
-    } else {
-      setPwError(true)
+    setBusy(true)
+    setError('')
+    const { error } = await supabase.auth.signInWithPassword({ email, password: pwInput })
+    setBusy(false)
+    // On success the auth listener in App swaps this screen out.
+    if (error) {
+      setError(error.message)
       setPwInput('')
     }
+  }
+
+  const input: React.CSSProperties = {
+    background: 'rgba(255,255,255,0.06)', border: `1px solid ${error ? '#D85A30' : 'rgba(255,255,255,0.12)'}`,
+    borderRadius: 6, padding: '8px 12px', color: '#f0f0ec', fontSize: 13, fontFamily: 'inherit', outline: 'none',
   }
 
   return (
@@ -83,25 +92,18 @@ function AuthGate({ onAuth }: { onAuth: () => void }) {
       <div style={{ background: '#1a2744', border: '0.5px solid rgba(255,255,255,0.1)', borderRadius: 12, padding: '2.5rem 2rem', width: 320, display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontSize: 18, fontWeight: 700, color: '#1D9E75', letterSpacing: '-0.01em', marginBottom: 4 }}>Numberly Billing</div>
-          <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)' }}>Enter password to continue</div>
+          <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)' }}>Sign in to continue</div>
         </div>
-        <form onSubmit={submitPassword} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          <input
-            autoFocus
-            type="password"
-            value={pwInput}
-            onChange={e => { setPwInput(e.target.value); setPwError(false) }}
-            placeholder="Password"
-            style={{
-              background: 'rgba(255,255,255,0.06)', border: `1px solid ${pwError ? '#D85A30' : 'rgba(255,255,255,0.12)'}`,
-              borderRadius: 6, padding: '8px 12px', color: '#f0f0ec', fontSize: 13, fontFamily: 'inherit', outline: 'none',
-            }}
-          />
-          {pwError && <div style={{ fontSize: 11, color: '#D85A30' }}>Incorrect password</div>}
-          <button type="submit" style={{
+        <form onSubmit={signIn} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <input autoFocus required type="email" autoComplete="username" placeholder="Email" style={input}
+            value={email} onChange={e => { setEmail(e.target.value); setError('') }} />
+          <input required type="password" autoComplete="current-password" placeholder="Password" style={input}
+            value={pwInput} onChange={e => { setPwInput(e.target.value); setError('') }} />
+          {error && <div style={{ fontSize: 11, color: '#D85A30' }}>{error}</div>}
+          <button type="submit" disabled={busy} style={{
             background: '#1D9E75', border: 'none', borderRadius: 6, padding: '8px 0',
-            color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
-          }}>Enter</button>
+            color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', opacity: busy ? 0.6 : 1,
+          }}>{busy ? 'Signing in…' : 'Sign in'}</button>
         </form>
       </div>
     </div>
@@ -112,8 +114,15 @@ export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null)
 
   useEffect(() => {
-    setAuthed(sessionStorage.getItem('nb_auth') === 'true')
+    supabase.auth.getSession().then(({ data }) => setAuthed(!!data.session))
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => setAuthed(!!session))
+    return () => data.subscription.unsubscribe()
   }, [])
+
+  async function signOut() {
+    await supabase.auth.signOut()
+    window.location.reload()  // drop everything already loaded
+  }
 
   const [projects, setProjects] = useState<Project[]>([])
   const [view, setView] = useState<View>('active')
@@ -136,6 +145,7 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
+    if (!authed) return  // the database only answers signed-in members
     let cancelled = false
     const VALID_MONTH = /^[A-Za-z]{3} \d{4}$/
     fetchProjects()
@@ -156,7 +166,7 @@ export default function App() {
       .catch(err => console.error('Failed to load projects', err))
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [])
+  }, [authed])
 
   useEffect(() => {
     if (!showImportMenu) return
@@ -519,7 +529,7 @@ export default function App() {
   }
 
   if (authed === null) return null
-  if (!authed) return <AuthGate onAuth={() => setAuthed(true)} />
+  if (!authed) return <AuthGate />
 
   return (
     <>
@@ -651,6 +661,7 @@ export default function App() {
               )}
             </div>
             <button className="btn btn-primary" onClick={addProject}>+ Add project</button>
+            <button className="btn" onClick={signOut}>Sign out</button>
           </div>
         </div>
       </nav>
@@ -995,9 +1006,10 @@ export default function App() {
                               setStripeLoading(i)
                               setStripeMsg(prev => { const n = {...prev}; delete n[i]; return n })
                               try {
+                                const { data: auth } = await supabase.auth.getSession()
                                 const res = await fetch('/api/create-stripe-invoice', {
                                   method: 'POST',
-                                  headers: { 'Content-Type': 'application/json' },
+                                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.session?.access_token}` },
                                   body: JSON.stringify({
                                     clientEmail: detail.email,
                                     clientName: detail.startup,

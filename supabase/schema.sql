@@ -32,10 +32,8 @@ create table public.projects (
   invoices jsonb not null default '[]'::jsonb
 );
 
--- The app talks to Supabase directly from the browser using the anon key,
--- so RLS must be enabled with a policy that allows that access.
--- This app has no auth, so this policy allows anyone with the anon key
--- (i.e. anyone who can load the app) to read/write all rows.
+-- The policies below are the original open-access ones. After creating the tables,
+-- run sign-in-step-1.sql and sign-in-step-2.sql to restrict access to signed-in members.
 alter table public.projects enable row level security;
 
 create policy "Allow anon full access"

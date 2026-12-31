@@ -1,8 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server'
 import Stripe from 'stripe'
+import { createClient } from '@supabase/supabase-js'
+
+// Only signed-in members of the app may touch Stripe.
+async function isMember(req: NextRequest): Promise<boolean> {
+  const token = req.headers.get('authorization')?.replace(/^Bearer /, '')
+  if (!token) return false
+  const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false },
+  })
+  const { data: { user } } = await db.auth.getUser(token)
+  if (!user) return false
+  const { data } = await db.from('app_members').select('user_id').eq('user_id', user.id).maybeSingle()
+  return !!data
+}
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await isMember(req))) {
+      return NextResponse.json({ error: 'Please sign in again to create invoices' }, { status: 401 })
+    }
+
     const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
     const { clientEmail, clientName, contactName, amount, description } = await req.json()
     console.log('[stripe] received:', { clientEmail, clientName, contactName, amount, description })
