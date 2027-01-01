@@ -258,17 +258,26 @@ export function ChartsView({ projects }: { projects: Project[] }) {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem', alignItems: 'start' }}>
           <div>
             <div style={sectionLabel}>Monthly Booked vs Collected</div>
+            <div style={{ position: 'relative' }}>
+            {/* Drawn over the plot so it takes no height, keeping this chart level with its neighbour. */}
+            <div style={{ position: 'absolute', top: 0, right: 16, zIndex: 1, display: 'flex', gap: 12, fontSize: 11, color: 'var(--text2)', background: 'var(--bg)', padding: '0 4px' }}>
+              {[['Booked', '#534AB7'], ['Collected', '#1D9E75']].map(([name, color]) => (
+                <span key={name} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 9, height: 9, borderRadius: 2, background: color }} />{name}
+                </span>
+              ))}
+            </div>
             <ResponsiveContainer width="100%" height={280}>
               <BarChart data={monthlyChartData} margin={{ top: 4, right: 16, bottom: 52, left: 8 }} barGap={2} barCategoryGap="30%">
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
                 <XAxis dataKey="month" angle={-45} textAnchor="end" tick={{ fontSize: 10, fill: 'var(--text2)' }} interval={0} />
                 <YAxis tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
                 <Tooltip formatter={(v, name) => [fmt(v as number), name]} cursor={{ fill: 'rgba(255,255,255,0.04)' }} contentStyle={darkTooltip} />
-                <Legend wrapperStyle={{ fontSize: 11, paddingTop: 48 }} />
                 <Bar dataKey="Booked" fill="#534AB7" radius={[3, 3, 0, 0]} background={{ fill: 'transparent' }} />
                 <Bar dataKey="Collected" fill="#1D9E75" radius={[3, 3, 0, 0]} background={{ fill: 'transparent' }} />
               </BarChart>
             </ResponsiveContainer>
+            </div>
           </div>
 
           <div>
