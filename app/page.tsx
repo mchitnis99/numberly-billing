@@ -1,5 +1,6 @@
 'use client'
 
+import Image from 'next/image'
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -92,6 +93,7 @@ function AuthGate() {
     <div style={{ minHeight: '100vh', background: '#0f1a2e', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div style={{ background: '#1a2744', border: '0.5px solid rgba(255,255,255,0.1)', borderRadius: 12, padding: '2.5rem 2rem', width: 320, display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
         <div style={{ textAlign: 'center' }}>
+          <Image src="/logo.svg" alt="" width={64} height={64} style={{ margin: '0 auto 10px', display: 'block' }} />
           <div style={{ fontSize: 18, fontWeight: 700, color: '#1D9E75', letterSpacing: '-0.01em', marginBottom: 4 }}>Numberly Billing</div>
           <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)' }}>Sign in to continue</div>
         </div>
@@ -450,7 +452,7 @@ export default function App() {
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); font-size: 13px; }
         .nav { background: #1a2744; border-bottom: none; position: sticky; top: 0; z-index: 20; }
         .nav-inner { max-width: 1400px; margin: 0 auto; padding: 0 1.25rem; display: flex; align-items: center; gap: 1.5rem; height: 48px; }
-        .nav-brand { white-space: nowrap; font-size: 14px; font-weight: 700; color: #1D9E75; letter-spacing: -0.01em; }
+        .nav-brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 14px; font-weight: 700; color: #1D9E75; letter-spacing: -0.01em; }
         .nav-views { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
         .nav-view { white-space: nowrap; padding: 4px 12px; border-radius: var(--radius); font-size: 12px; border: none; background: transparent; color: rgba(255,255,255,0.55); cursor: pointer; font-family: inherit; transition: all 0.15s; }
         .nav-view:hover { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.9); }
@@ -549,7 +551,7 @@ export default function App() {
 
       <nav className="nav">
         <div className="nav-inner">
-          <span className="nav-brand">Numberly Billing</span>
+          <span className="nav-brand"><Image src="/logo.svg" alt="" width={26} height={26} />Numberly Billing</span>
           <div className="nav-views">
             {([['charts','KPIs'],['active','Active'],['collect','To collect'],['paid','Paid'],['allocations','Allocations'],['budget','Budget']] as [View,string][]).map(([v,l]) => (
               <button key={v} className={`nav-view ${view===v?'active':''}`} onClick={() => setView(v)}>{l}{v==='collect'&&collectCount>0?` (${collectCount})`:''}</button>
@@ -564,7 +566,7 @@ export default function App() {
 
       <div className="wrap">
         <SummaryCards projects={projects} budget={budgetData.budget}
-          outstanding={totalOutstanding} readyCount={readyCount} />
+          outstanding={totalOutstanding} readyCount={readyCount} big={view === 'charts'} />
 
         {view !== 'charts' && view !== 'allocations' && view !== 'collect' && view !== 'budget' && (
         <div className="toolbar">

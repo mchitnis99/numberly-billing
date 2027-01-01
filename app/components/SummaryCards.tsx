@@ -1,7 +1,8 @@
 'use client'
 
 import { ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { Project, fmt } from '../lib/data'
+import { Project, fmt, remainingBalance } from '../lib/data'
+import { pendingInvoiceLines } from '../lib/collect'
 import { BUDGET_YEAR, MONTHS, Budget, budgetBilled, budgetBilledByMonth } from '../lib/budget'
 
 const PRIOR = BUDGET_YEAR - 1
@@ -52,7 +53,7 @@ function Comparison({ label, rows, count }: {
 }
 
 // Booked month by month: last year, this year so far, and what the budget expects.
-function BookedChart({ projects, budget }: { projects: Project[]; budget: Budget | null }) {
+function BookedChart({ projects, budget, big }: { projects: Project[]; budget: Budget | null; big?: boolean }) {
   const current = String(BUDGET_YEAR), prior = String(PRIOR)
   const plan = budget ? budgetBilledByMonth(budget) : null
   const amount = (year: number, month: number) =>
@@ -66,20 +67,20 @@ function BookedChart({ projects, budget }: { projects: Project[]; budget: Budget
     </span>
   )
   return (
-    <div className="metric" style={{ padding: '0.6rem 0.7rem' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 10, color: 'var(--text2)' }}>
+    <div className="metric" style={{ padding: big ? '0.9rem 1rem' : '0.6rem 0.7rem', gridColumn: big ? '1 / -1' : undefined }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: big ? 12 : 10, color: 'var(--text2)' }}>
         <span className="metric-label">Booked by month</span>
         <span style={{ display: 'flex', gap: 8, whiteSpace: 'nowrap' }}>
           {key('#888780', prior)}{key('#3987e5', current)}{plan && key('#d95926', 'Budget', true)}
         </span>
       </div>
-      <ResponsiveContainer width="100%" height={86}>
-        <ComposedChart data={data} margin={{ top: 4, right: 0, bottom: 0, left: 0 }} barGap={1} barCategoryGap="18%">
-          <XAxis dataKey="month" interval={0} tick={{ fontSize: 9, fill: 'var(--text3)' }} tickLine={false} axisLine={{ stroke: 'var(--border)' }} height={16} />
-          <YAxis width={34} tickCount={3} tickFormatter={(v: number) => v >= 1000 ? `$${Math.round(v / 1000)}k` : `$${v}`} tick={{ fontSize: 9, fill: 'var(--text3)' }} tickLine={false} axisLine={false} />
+      <ResponsiveContainer width="100%" height={big ? 230 : 86}>
+        <ComposedChart data={data} margin={{ top: 4, right: 0, bottom: 0, left: 0 }} barGap={2} barCategoryGap={big ? '24%' : '18%'}>
+          <XAxis dataKey="month" interval={0} tick={{ fontSize: big ? 11 : 9, fill: 'var(--text3)' }} tickLine={false} axisLine={{ stroke: 'var(--border)' }} height={big ? 22 : 16} />
+          <YAxis width={big ? 40 : 34} tickCount={big ? 5 : 3} tickFormatter={(v: number) => v >= 1000 ? `$${Math.round(v / 1000)}k` : `$${v}`} tick={{ fontSize: big ? 11 : 9, fill: 'var(--text3)' }} tickLine={false} axisLine={false} />
           <Tooltip formatter={(v) => fmt(Number(v))} contentStyle={{ fontSize: 11, background: 'var(--surface)', border: '0.5px solid var(--border)', borderRadius: 6 }} cursor={{ fill: 'rgba(128,128,128,0.12)' }} />
-          <Bar dataKey={prior} fill="#888780" radius={[2, 2, 0, 0]} isAnimationActive={false} />
-          <Bar dataKey={current} fill="#3987e5" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+          <Bar dataKey={prior} fill="#888780" radius={big ? [4, 4, 0, 0] : [2, 2, 0, 0]} isAnimationActive={false} />
+          <Bar dataKey={current} fill="#3987e5" radius={big ? [4, 4, 0, 0] : [2, 2, 0, 0]} isAnimationActive={false} />
           {plan && <Line dataKey="Budget" stroke="#d95926" strokeWidth={2} dot={false} isAnimationActive={false} />}
         </ComposedChart>
       </ResponsiveContainer>
@@ -87,7 +88,86 @@ function BookedChart({ projects, budget }: { projects: Project[]; budget: Budget
   )
 }
 
-export function SummaryCards({ projects, budget, outstanding, readyCount }: {
+// A headline figure with its change against the same period last year.
+function Headline({ value, current, prior, priorText }: { value: string; current: number; prior: number; priorText: string }) {
+  const change = prior ? Math.round((current / prior - 1) * 100) : null
+  return (
+    <div style={{ margin: '2px 0 10px' }}>
+      <div style={{ fontSize: 34, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.02em' }}>{value}</div>
+      <div style={{ fontSize: 12, color: 'var(--text2)' }}>
+        {change !== null && <b style={{ color: change < 0 ? 'var(--red)' : 'var(--green)' }}>{change < 0 ? '▼' : '▲'} {Math.abs(change)}% </b>}
+        vs {priorText}
+      </div>
+    </div>
+  )
+}
+
+// Bars that share one scale, so their lengths compare directly.
+function Bars({ title, rows, format }: {
+  title: string
+  format: (n: number) => string
+  rows: { name: string; value: number | null; color: string }[]
+}) {
+  const max = Math.max(1, ...rows.map(r => r.value ?? 0))
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div style={{ fontSize: 11, color: 'var(--text3)', marginBottom: 4 }}>{title}</div>
+      {rows.map(r => (
+        <div key={r.name} style={{ display: 'grid', gridTemplateColumns: '74px minmax(0,1fr) auto', gap: 8, alignItems: 'center', fontSize: 12, marginBottom: 4 }}>
+          <span style={{ color: 'var(--text2)' }}>{r.name}</span>
+          <span style={{ height: 10 }}>
+            <span style={{ display: 'block', height: '100%', width: `${(r.value ?? 0) / max * 100}%`, minWidth: r.value ? 3 : 0, background: r.color, borderRadius: '0 4px 4px 0' }} />
+          </span>
+          <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', minWidth: 56, textAlign: 'right' }}>{r.value === null ? '—' : format(r.value)}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// What is still owed, by how far along it is. The parts add up to the outstanding total.
+function OutstandingCard({ projects, outstanding }: { projects: Project[]; outstanding: number }) {
+  const sent = new Map<Project, { late: number; recent: number }>()
+  pendingInvoiceLines(projects).forEach(l => {
+    const row = sent.get(l.project) || { late: 0, recent: 0 }
+    row[(l.days ?? 0) > 30 ? 'late' : 'recent'] += l.invoice.amt
+    sent.set(l.project, row)
+  })
+  let late = 0, recent = 0, unsent = 0, bad = 0
+  projects.forEach(p => {
+    const owed = remainingBalance(p)
+    if (p.badDebt) { bad += owed; return }
+    const row = sent.get(p)
+    const over = Math.min(owed, row?.late ?? 0)
+    const under = Math.min(owed - over, row?.recent ?? 0)
+    late += over; recent += under; unsent += owed - over - under
+  })
+  const parts = [
+    { name: 'Invoiced, over 30 days', value: late, color: '#d95926' },
+    { name: 'Invoiced, 30 days or less', value: recent, color: '#3987e5' },
+    { name: 'Not yet invoiced', value: unsent, color: '#888780' },
+    { name: 'Bad debt', value: bad, color: 'var(--red)' },
+  ].filter(p => p.value > 0.5)
+  return (
+    <div className="metric" style={{ padding: '0.9rem 1rem' }}>
+      <div className="metric-label">Outstanding</div>
+      <div style={{ fontSize: 34, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.02em', color: 'var(--amber)', margin: '2px 0 12px' }}>{fmt(outstanding)}</div>
+      <div style={{ display: 'flex', gap: 2, height: 14, borderRadius: 4, overflow: 'hidden', marginBottom: 10 }}>
+        {parts.map(p => <span key={p.name} title={`${p.name}: ${fmt(p.value)}`} style={{ flexGrow: p.value, flexBasis: 0, background: p.color }} />)}
+      </div>
+      {parts.map(p => (
+        <div key={p.name} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginBottom: 4 }}>
+          <span style={{ width: 8, height: 8, borderRadius: 2, background: p.color, flex: 'none' }} />
+          <span style={{ color: 'var(--text2)' }}>{p.name}</span>
+          <span style={{ marginLeft: 'auto', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{fmt(p.value)}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function SummaryCards({ projects, budget, outstanding, readyCount, big }: {
+  big?: boolean
   projects: Project[]
   budget: Budget | null
   outstanding: number
@@ -101,6 +181,40 @@ export function SummaryCards({ projects, budget, outstanding, readyCount }: {
 
   const booked = (year: number, months: number) => sum(projectsIn(projects, year, months).map(p => p.amount))
   const count = (year: number, months: number) => projectsIn(projects, year, months).length
+
+  if (big) {
+    const now27 = booked(BUDGET_YEAR, through), then26 = booked(PRIOR, through)
+    const period = through === 1 ? 'Jan' : `Jan–${MONTHS[through - 1]}`
+    const plan = budget ? budgetBilled(budget) : null
+    const years = [{ name: String(BUDGET_YEAR), color: '#3987e5' }, { name: String(PRIOR), color: '#888780' }]
+    return (
+      <div className="summary-cards big">
+        <style>{`
+          .summary-cards.big { display: grid; grid-template-columns: minmax(0,3fr) minmax(0,3fr) minmax(0,3fr) minmax(0,1.6fr); gap: 10px; margin: 1rem 0 0; }
+          @media (max-width: 960px) { .summary-cards.big { grid-template-columns: 1fr; } }
+        `}</style>
+        <div className="metric" style={{ padding: '0.9rem 1rem' }}>
+          <div className="metric-label">Booked · {BUDGET_YEAR} {period}</div>
+          <Headline value={fmt(now27)} current={now27} prior={then26} priorText={`${fmt(then26)} in ${period} ${PRIOR}`} />
+          <Bars title="Year to date" format={fmt} rows={[{ ...years[0], value: now27 }, { ...years[1], value: then26 }]} />
+          <Bars title="Full year" format={fmt} rows={[{ name: `${BUDGET_YEAR} budget`, color: '#d95926', value: plan }, { ...years[1], value: booked(PRIOR, 12) }]} />
+        </div>
+        <div className="metric" style={{ padding: '0.9rem 1rem' }}>
+          <div className="metric-label">Projects · {BUDGET_YEAR} {period}</div>
+          <Headline value={String(count(BUDGET_YEAR, through))} current={count(BUDGET_YEAR, through)} prior={count(PRIOR, through)} priorText={`${count(PRIOR, through)} in ${period} ${PRIOR}`} />
+          <Bars title="Year to date" format={String} rows={years.map((y, i) => ({ ...y, value: count(i ? PRIOR : BUDGET_YEAR, through) }))} />
+          <Bars title="Full year" format={String} rows={[{ ...years[1], value: count(PRIOR, 12) }]} />
+        </div>
+        <OutstandingCard projects={projects} outstanding={outstanding} />
+        <div className="metric" style={{ padding: '0.9rem 1rem' }}>
+          <div className="metric-label">Ready to bill</div>
+          <div style={{ fontSize: 34, fontWeight: 700, lineHeight: 1.15, color: 'var(--amber)', marginTop: 2 }}>{readyCount}</div>
+          <div style={{ fontSize: 12, color: 'var(--text2)' }}>project{readyCount === 1 ? '' : 's'}</div>
+        </div>
+        <BookedChart projects={projects} budget={budget} big />
+      </div>
+    )
+  }
 
   return (
     <div className="summary-cards">
