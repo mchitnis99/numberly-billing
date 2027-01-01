@@ -17,26 +17,12 @@ function projectsIn(projects: Project[], year: number, months: number) {
   })
 }
 
-function Comparison({ label, rows, count, large }: {
+function Comparison({ label, rows, count }: {
   label: string
-  large?: boolean
   count?: boolean
   rows: { name: string; current: number | null; prior: number | null; note?: string }[]
 }) {
   const show = (n: number | null) => n === null ? '—' : count ? String(n) : fmt(n)
-  if (large) {
-    return (
-      <div className="metric" style={{ padding: '0.9rem 1rem' }}>
-        <div className="metric-label">{label}</div>
-        {rows.map(r => (
-          <div key={r.name} style={{ marginTop: 14 }} title={r.note}>
-            <div style={{ fontSize: 11, color: 'var(--text3)' }}>{r.name}</div>
-            <Headline value={show(r.current)} current={r.current ?? 0} prior={r.current === null ? 0 : r.prior ?? 0} priorText={`${show(r.prior)} in ${PRIOR}`} />
-          </div>
-        ))}
-      </div>
-    )
-  }
   const head: React.CSSProperties = { fontSize: 10, color: 'var(--text3)', fontWeight: 500, textAlign: 'right', padding: '0 0 0 6px', background: 'transparent', border: 'none', position: 'static', whiteSpace: 'nowrap' }
   const num: React.CSSProperties = { textAlign: 'right', padding: '2px 0 0 6px', border: 'none', fontVariantNumeric: 'tabular-nums', overflow: 'visible' }
   return (
@@ -180,9 +166,8 @@ function OutstandingCard({ projects, outstanding }: { projects: Project[]; outst
   )
 }
 
-export function SummaryCards({ projects, budget, outstanding, readyCount, big, large }: {
-  big?: boolean   // the visual KPI cards
-  large?: boolean // the table cards, at the KPI cards' size
+export function SummaryCards({ projects, budget, outstanding, readyCount, big }: {
+  big?: boolean
   projects: Project[]
   budget: Budget | null
   outstanding: number
@@ -231,49 +216,26 @@ export function SummaryCards({ projects, budget, outstanding, readyCount, big, l
     )
   }
 
-  const bookedRows = [
-    { name: ytd, current: booked(BUDGET_YEAR, through), prior: booked(PRIOR, through) },
-    { name: full, current: budget ? budgetBilled(budget) : null, prior: booked(PRIOR, 12), note: `${BUDGET_YEAR} budget` },
-  ]
-  const projectRows = [
-    { name: ytd, current: count(BUDGET_YEAR, through), prior: count(PRIOR, through) },
-    { name: full, current: null, prior: count(PRIOR, 12), note: 'No budget for project counts' },
-  ]
-  const footnote = <div style={{ gridColumn: '1 / -1', fontSize: 10, color: 'var(--text3)' }}>*{BUDGET_YEAR} full year is the budget. {PRIOR} is actual.</div>
-
-  if (large) {
-    const figure: React.CSSProperties = { fontSize: 34, fontWeight: 700, lineHeight: 1.15, color: 'var(--amber)', marginTop: 2 }
-    return (
-      <div className="summary-cards large">
-        <style>{`
-          .summary-cards.large { display: grid; grid-template-columns: minmax(0,3fr) minmax(0,3fr) minmax(0,3fr) minmax(0,1.6fr); gap: 10px; margin: 1rem 0 0; }
-          .summary-cards.large > .metric { min-height: 295px; }
-          @media (max-width: 960px) { .summary-cards.large { grid-template-columns: 1fr; } .summary-cards.large > .metric { min-height: 0; } }
-        `}</style>
-        <Comparison large label="Booked" rows={bookedRows} />
-        <Comparison large label="Projects" count rows={projectRows} />
-        <div className="metric" style={{ padding: '0.9rem 1rem' }}><div className="metric-label">Outstanding</div><div style={figure}>{fmt(outstanding)}</div></div>
-        <div className="metric" style={{ padding: '0.9rem 1rem' }}><div className="metric-label">Ready to bill</div><div style={figure}>{readyCount}</div></div>
-        <BookedChart projects={projects} budget={budget} big />
-        {footnote}
-      </div>
-    )
-  }
-
   return (
     <div className="summary-cards">
       <style>{`
         .summary-cards { display: grid; grid-template-columns: minmax(0,3fr) minmax(0,3fr) minmax(0,2.5fr) minmax(0,1.2fr); gap: 8px; margin: 1rem 0; }
         @media (max-width: 960px) { .summary-cards { grid-template-columns: 1fr; } }
       `}</style>
-      <Comparison label="Booked" rows={bookedRows} />
+      <Comparison label="Booked" rows={[
+        { name: ytd, current: booked(BUDGET_YEAR, through), prior: booked(PRIOR, through) },
+        { name: full, current: budget ? budgetBilled(budget) : null, prior: booked(PRIOR, 12), note: `${BUDGET_YEAR} budget` },
+      ]} />
       <BookedChart projects={projects} budget={budget} />
-      <Comparison label="Projects" count rows={projectRows} />
+      <Comparison label="Projects" count rows={[
+        { name: ytd, current: count(BUDGET_YEAR, through), prior: count(PRIOR, through) },
+        { name: full, current: null, prior: count(PRIOR, 12), note: 'No budget for project counts' },
+      ]} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div className="metric" style={{ flex: 1, padding: '6px 12px' }}><div className="metric-label">Outstanding</div><div className="metric-value amber">{fmt(outstanding)}</div></div>
         <div className="metric" style={{ flex: 1, padding: '6px 12px' }}><div className="metric-label">Ready to bill</div><div className="metric-value amber">{readyCount}</div></div>
       </div>
-      {footnote}
+      <div style={{ gridColumn: '1 / -1', fontSize: 10, color: 'var(--text3)' }}>*{BUDGET_YEAR} full year is the budget. {PRIOR} is actual.</div>
     </div>
   )
 }
