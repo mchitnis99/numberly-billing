@@ -44,17 +44,6 @@ function extractYear(m: string): string {
   return fullYr > 0 ? String(fullYr) : ''
 }
 
-const DELIVERY_COLORS: Record<string, string> = {
-  'FM':                   '#1D9E75',
-  'FM Update':            '#378ADD',
-  'Decks / BP':           '#8E6BE8',
-  'Advisory':             '#F2994A',
-  'Fractional CFO':       '#E5C13A',
-  'Custom Tool': '#9BD13F',
-  'Other':                '#888780',
-}
-const FALLBACK_COLORS = ['#5BD1E8', '#E5484D', '#B8B5AA']
-
 const tickFmt = (v: number) => v >= 1000 ? '$' + (v / 1000).toFixed(0) + 'k' : '$' + v
 
 const sectionLabel: React.CSSProperties = {
@@ -186,7 +175,7 @@ export function ChartsView({ projects }: { projects: Project[] }) {
     year: yr, ...(annualMap[yr] || { Booked: 0, Collected: 0 }),
   }))
 
-  // 2026 bookings by delivery type — stacked bar per month
+  // Delivery types shown by name; anything else is "Other".
   const KNOWN_DELIVERIES = ['FM', 'FM Update', 'Advisory', 'Fractional CFO', 'Custom Tool']
   // Pitch decks and business plans are reported together.
   const DECKS = 'Decks / BP'
@@ -199,25 +188,6 @@ export function ChartsView({ projects }: { projects: Project[] }) {
     // A project with both a deck and a business plan is one Decks / BP item, not two.
     return [...new Set(types)]
   }
-
-  const projects2026 = projects.filter(p => extractYear(p.month) === '2026')
-  const deliveries = [...new Set(projects2026.flatMap(p => normalizeDelivery(p.delivery)))].sort()
-  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-  const deliveryData = MONTHS.map(m => {
-    const month = m + ' 2026'
-    const row: Record<string, string | number> = { month: m }
-    deliveries.forEach(d => { row[d] = 0 })
-    // A project's Booked Amount covers all of its selected delivery types together, not each one
-    // in full — split it evenly across them so the stacked bar still totals to the real monthly
-    // Booked figure instead of over-counting a multi-type project once per type.
-    projects.filter(p => normalizeMonth(p.month) === month).forEach(p => {
-      const types = normalizeDelivery(p.delivery)
-      if (types.length === 0) return
-      const share = p.amount / types.length
-      types.forEach(d => { row[d] = (row[d] as number) + share })
-    })
-    return row
-  })
 
   // Delivery types side by side, 2025 vs 2026. A multi-type project counts once under each type;
   // its booked amount is split between them.
@@ -406,35 +376,6 @@ export function ChartsView({ projects }: { projects: Project[] }) {
             </BarChart>
           </ResponsiveContainer>
         </div>
-      </div>
-
-      <div>
-        <div style={sectionLabel}>2026 Bookings by Delivery Type</div>
-        {deliveries.length === 0
-          ? <p style={{ fontSize: 12, color: 'var(--text3)' }}>No 2026 data yet.</p>
-          : (
-            <ResponsiveContainer width="100%" height={280}>
-              <BarChart data={deliveryData} margin={{ top: 4, right: 16, bottom: 8, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                <XAxis dataKey="month" tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
-                <YAxis tickFormatter={tickFmt} tick={{ fontSize: 10, fill: 'var(--text2)' }} axisLine={false} tickLine={false} />
-                <Tooltip formatter={(v) => fmt(v as number)} cursor={{ fill: 'rgba(255,255,255,0.04)' }} contentStyle={tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                {deliveries.map((d, i) => (
-                  <Bar
-                    key={d}
-                    dataKey={d}
-                    stackId="a"
-                    fill={DELIVERY_COLORS[d] || FALLBACK_COLORS[i % FALLBACK_COLORS.length]}
-                    stroke="var(--bg)"
-                    strokeWidth={1}
-                    radius={i === deliveries.length - 1 ? [3, 3, 0, 0] : undefined}
-                    background={{ fill: 'transparent' }}
-                  />
-                ))}
-              </BarChart>
-            </ResponsiveContainer>
-          )}
       </div>
 
     </div>
