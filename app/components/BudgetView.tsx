@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Project, fmt } from '../lib/data'
 import {
-  BUDGET_YEAR, MONTHS, Budget, assignKey, bankActuals, categorize, serviceActuals,
+  BUDGET_YEAR, MONTHS, UNMATCHED, Budget, assignKey, bankActuals, categorize, serviceActuals,
   parseBudgetCSV, parseMercuryCSV, saveBudget, saveMercury,
 } from '../lib/budget'
 import { BudgetData } from './useBudget'
@@ -109,9 +109,15 @@ export function BudgetView({ projects, data }: { projects: Project[]; data: Budg
       label: l.label, budget: l.months, full: l.total,
       actual: MONTHS.map((_, i) => services[l.label] && (started(i) || bank?.hasData[i]) ? services[l.label][i] : null),
     }))
+    // With bank data the total is what arrived; before that, what this app shows as paid.
+    const matched = (i: number) => sum(budget.services.map(l => services[l.label]?.[i] ?? 0))
+    const collected = (i: number) => bank?.hasData[i] ? revenue(i) : started(i) ? matched(i) + services[UNMATCHED][i] : null
     serviceRows.push({
-      label: 'Not matched to a service', budget: zero, full: 0, noDelta: true,
-      actual: fromBank(i => revenue(i) - sum(Object.values(services).map(s => s[i]))),
+      label: UNMATCHED, budget: zero, full: 0, noDelta: true,
+      actual: MONTHS.map((_, i) => { const total = collected(i); return total === null ? null : total - matched(i) }),
+    }, {
+      label: 'Total revenue', total: true, budget: budget.totalRevenue.months, full: budget.totalRevenue.total,
+      actual: MONTHS.map((_, i) => collected(i)),
     })
 
     const platform = (label: string, line: Budget['platform']['bank'], key: 'upwork' | 'stripe' | 'bank'): Row =>

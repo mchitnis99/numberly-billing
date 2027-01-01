@@ -181,10 +181,13 @@ function serviceLine(delivery: string, services: BudgetLine[]): string | undefin
   return pattern ? services.find(l => pattern.test(l.label))?.label : undefined
 }
 
+export const UNMATCHED = 'Not matched to a service'
+
 // Gross cash collected per service line per month, by invoice paid date.
 export function serviceActuals(projects: Project[], budget: Budget): Record<string, number[]> {
   const out: Record<string, number[]> = {}
   for (const l of budget.services) if (!/^less:/i.test(l.label)) out[l.label] = zeros()
+  out[UNMATCHED] = zeros()  // paid work whose delivery type has no budget line
   const carried = budget.services.find(l => /^collections/i.test(l.label))?.label
   for (const p of projects) {
     const projectYear = parseInt(p.month.match(/\d{4}/)?.[0] || '0')
@@ -192,7 +195,8 @@ export function serviceActuals(projects: Project[], budget: Budget): Record<stri
       const paid = inv.isPaid ? isoDate(inv.paid) : null
       if (!paid || !paid.startsWith(`${BUDGET_YEAR}-`)) continue
       const label = projectYear && projectYear < BUDGET_YEAR ? carried : serviceLine(p.delivery, budget.services)
-      if (label && out[label]) out[label][+paid.slice(5, 7) - 1] += inv.amt
+      const row = (label && out[label]) || out[UNMATCHED]
+      row[+paid.slice(5, 7) - 1] += inv.amt
     }
   }
   return out
