@@ -566,7 +566,7 @@ export default function App() {
 
       <div className="wrap">
         <SummaryCards projects={projects} budget={budgetData.budget}
-          outstanding={totalOutstanding} readyCount={readyCount} big={view === 'charts' || view === 'budget'} />
+          outstanding={totalOutstanding} readyCount={readyCount} big={view === 'charts'} large={view === 'budget'} />
 
         {view !== 'charts' && view !== 'allocations' && view !== 'collect' && view !== 'budget' && (
         <div className="toolbar">
