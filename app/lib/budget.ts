@@ -94,7 +94,7 @@ export function parseBudgetCSV(text: string): Budget {
 const feeRate = (fee: BudgetLine, revenue: BudgetLine) => revenue.total > 0 ? fee.total / revenue.total : 0
 
 // What the budget expects to bill during the year (leaves out collections and timing adjustments).
-const billedLines = (b: Budget) => b.services.filter(l => !/^(collections|less:)/i.test(l.label))
+export const billedLines = (b: Budget) => b.services.filter(l => !/^(collections|less:)/i.test(l.label))
 export const budgetBilled = (b: Budget) => billedLines(b).reduce((s, l) => s + l.total, 0)
 export const budgetBilledByMonth = (b: Budget) => MONTHS.map((_, i) => billedLines(b).reduce((s, l) => s + l.months[i], 0))
 

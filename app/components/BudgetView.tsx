@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Project, fmt } from '../lib/data'
 import {
-  BUDGET_YEAR, MONTHS, UNMATCHED, Budget, assignKey, bankActuals, categorize, serviceActuals,
+  BUDGET_YEAR, MONTHS, UNMATCHED, Budget, assignKey, billedLines, budgetBilled, budgetBilledByMonth, bankActuals, categorize, serviceActuals,
   parseBudgetCSV, parseMercuryCSV, saveBudget, saveMercury,
 } from '../lib/budget'
 import { BudgetData } from './useBudget'
@@ -105,10 +105,20 @@ export function BudgetView({ projects, data }: { projects: Project[]; data: Budg
     })
 
     const zero = MONTHS.map(() => 0)
-    const serviceRows: Row[] = budget.services.map(l => ({
+    const serviceRow = (l: Budget['services'][number]): Row => ({
       label: l.label, budget: l.months, full: l.total,
       actual: MONTHS.map((_, i) => services[l.label] && (started(i) || bank?.hasData[i]) ? services[l.label][i] : null),
-    }))
+    })
+    // This year's work is subtotalled before the adjustments for cash that belongs to other years' work.
+    const billed = billedLines(budget)
+    const serviceRows: Row[] = [
+      ...billed.map(serviceRow),
+      {
+        label: `Total ${BUDGET_YEAR} services`, total: true, budget: budgetBilledByMonth(budget), full: budgetBilled(budget),
+        actual: MONTHS.map((_, i) => started(i) || bank?.hasData[i] ? sum(billed.map(l => services[l.label][i])) : null),
+      },
+      ...budget.services.filter(l => !billed.includes(l)).map(serviceRow),
+    ]
     // With bank data the total is what arrived; before that, what this app shows as paid.
     const matched = (i: number) => sum(budget.services.map(l => services[l.label]?.[i] ?? 0))
     const collected = (i: number) => bank?.hasData[i] ? revenue(i) : started(i) ? matched(i) + services[UNMATCHED][i] : null
